@@ -405,7 +405,7 @@ function CommitDetailsWrapper() {
     );
   }
 
-  return <CommitDetails commit={details} />;
+  return <CommitDetails key={details.hash} commit={details} />;
 }
 
 function CommitDiffWrapper() {
@@ -417,20 +417,27 @@ function CommitDiffWrapper() {
   const { data: commitDiff, isLoading, error } = useQuery(gitQueries.commitDiff(activeRepoPath, selectedCommitHash));
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2 text-xs">
-        <button
-          type="button"
-          onClick={() => setSelectedCommitFilePath(null)}
-          className="inline-flex items-center gap-1 rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-2 py-1 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Commit details
-        </button>
-        <span className="min-w-0 truncate text-[var(--color-text-muted)]">
-          Focusing <span className="font-mono text-[var(--color-text-secondary)]">{selectedCommitFilePath}</span> inside the full commit diff
-        </span>
-      </div>
+    <div className="giteye-commit-inspector flex h-full min-h-0 min-w-0 flex-col bg-[var(--color-bg-primary)]">
+      <header className="giteye-inspector-section shrink-0 border-b border-[var(--color-border-muted)]">
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <button
+            type="button"
+            onClick={() => setSelectedCommitFilePath(null)}
+            className="giteye-btn giteye-btn-secondary giteye-btn-sm"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Back to files
+          </button>
+          <code title={selectedCommitHash ?? undefined} className="giteye-chip font-mono" data-tone="accent">
+            {selectedCommitHash?.slice(0, 8)}
+          </code>
+          <span className="text-[var(--color-text-muted)]">Committed snapshot</span>
+        </div>
+        <p title={selectedCommitFilePath ?? undefined} className="mt-2 truncate font-mono text-[12px] text-[var(--color-text-primary)]">
+          {selectedCommitFilePath}
+        </p>
+        <p className="mt-1 text-[11px] text-[var(--color-text-muted)]">Full commit patch · focused file</p>
+      </header>
       <div className="min-h-0 flex-1">
         <DiffViewer
           diffText={commitDiff?.diffText ?? ""}
@@ -454,6 +461,9 @@ function CommitRangeDiffWrapper() {
   const setSelectedCommitRange = useAppStore((s) => s.setSelectedCommitRange);
   const diffMode = useAppStore((s) => s.diffMode);
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+  const [showDiff, setShowDiff] = useState(false);
+  const filesRef = useRef<HTMLDivElement>(null);
+  const diffBackRef = useRef<HTMLButtonElement>(null);
   const {
     data: changedFiles,
     isLoading: isFilesLoading,
@@ -469,7 +479,16 @@ function CommitRangeDiffWrapper() {
       selectedFilePath,
     ),
   );
-  const rangeLabel = `${baseHash?.slice(0, 8) ?? "base"} → ${targetHash?.slice(0, 8) ?? "target"}`;
+  const openFileDiff = (filePath: string) => {
+    setSelectedFilePath(filePath);
+    setShowDiff(true);
+  };
+
+  useLayoutEffect(() => {
+    if (showDiff && diffBackRef.current?.getClientRects().length) {
+      diffBackRef.current.focus({ preventScroll: true });
+    }
+  }, [showDiff, selectedFilePath]);
 
   useEffect(() => {
     setSelectedFilePath((current) =>
@@ -478,31 +497,49 @@ function CommitRangeDiffWrapper() {
   }, [baseHash, changedFiles, targetHash]);
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2 text-xs">
-        <button
-          type="button"
-          onClick={() => setSelectedCommitRange(targetHash ? [targetHash] : [])}
-          className="inline-flex items-center gap-1 rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-2 py-1 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Target commit
-        </button>
-        <span className="min-w-0 truncate text-[var(--color-text-muted)]">
-          Comparing <span className="font-mono text-[var(--color-text-secondary)]">{rangeLabel}</span>
-        </span>
-      </div>
-      <div className="flex min-h-0 flex-1">
-        <aside className="flex w-52 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-bg-secondary)]/45">
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-border-muted)] px-3 py-2">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
-              Changed files
-            </span>
-            <span className="rounded-full border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--color-text-muted)]">
-              {changedFiles?.length ?? 0}
-            </span>
+    <div className="giteye-commit-inspector giteye-compare-inspector flex h-full min-h-0 min-w-0 flex-col bg-[var(--color-bg-primary)]">
+      <header className="giteye-inspector-section shrink-0 border-b border-[var(--color-border-muted)]">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedCommitRange(targetHash ? [targetHash] : [])}
+            className="giteye-btn giteye-btn-secondary giteye-btn-sm"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Target commit
+          </button>
+          <h3 className="text-[12px] font-semibold text-[var(--color-text-primary)]">Compare two commits</h3>
+        </div>
+        <dl className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+          <div className="flex min-w-0 items-center gap-2">
+            <dt className="text-[var(--color-text-muted)]">Base</dt>
+            <dd title={baseHash} className="giteye-chip font-mono">{baseHash?.slice(0, 8)}</dd>
           </div>
-          <div className="min-h-0 flex-1 overflow-auto p-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <dt className="text-[var(--color-text-muted)]">Target</dt>
+            <dd title={targetHash} className="giteye-chip font-mono" data-tone="accent">{targetHash?.slice(0, 8)}</dd>
+          </div>
+        </dl>
+        <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">Both sides are committed snapshots. No index actions.</p>
+      </header>
+      <div className="giteye-compare-content flex min-h-0 flex-1" data-show-diff={showDiff}>
+        <aside aria-label="Comparison files" className="giteye-compare-files flex min-h-0 w-48 shrink-0 flex-col border-r border-[var(--color-border-muted)]">
+          <div className="giteye-inspector-section flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border-muted)]">
+            <span className="text-[11px] font-medium text-[var(--color-text-secondary)]">Changed files</span>
+            <span className="text-[11px] tabular-nums text-[var(--color-text-muted)]">
+              {isFilesLoading || filesError ? "—" : changedFiles?.length ?? 0}
+            </span>
+            {selectedFilePath && (
+              <button
+                type="button"
+                onClick={() => setShowDiff(true)}
+                className="giteye-compare-open giteye-btn giteye-btn-secondary giteye-btn-sm ml-auto"
+              >
+                Open diff
+              </button>
+            )}
+          </div>
+          <div ref={filesRef} tabIndex={-1} aria-label="Changed comparison files" className="min-h-0 flex-1 overflow-auto p-[var(--space-2)]">
             {isFilesLoading ? (
               <p className="px-1 py-2 text-[11px] text-[var(--color-text-muted)]">Loading files...</p>
             ) : filesError ? (
@@ -512,16 +549,41 @@ function CommitRangeDiffWrapper() {
                 items={changedFiles}
                 getPath={(file) => file}
                 selectedKey={selectedFilePath}
-                onSelect={setSelectedFilePath}
-                className="rounded-md"
+                onSelect={openFileDiff}
+                className="border-0 bg-transparent"
               />
             ) : (
               <p className="px-1 py-2 text-[11px] text-[var(--color-text-muted)]">No files changed</p>
             )}
           </div>
         </aside>
-        <div className="min-w-0 flex-1">
-          {selectedFilePath ? (
+        <div className="giteye-compare-diff flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="giteye-inspector-section flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border-muted)]">
+            <button
+              type="button"
+              ref={diffBackRef}
+              onClick={() => {
+                setShowDiff(false);
+                requestAnimationFrame(() => filesRef.current?.focus());
+              }}
+              className="giteye-compare-back giteye-btn giteye-btn-secondary giteye-btn-sm"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Back to files
+            </button>
+            <span title={selectedFilePath ?? undefined} className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--color-text-primary)]">
+              {selectedFilePath ?? "Comparison diff"}
+            </span>
+          </div>
+          <div className="min-h-0 flex-1">
+          {isFilesLoading ? (
+            <div role="status" className="flex h-full items-center justify-center gap-2 text-[12px] text-[var(--color-text-muted)]">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              Loading comparison files…
+            </div>
+          ) : filesError ? (
+            <ErrorCallout message={`Failed to load changed files: ${formatAppError(filesError)}`} />
+          ) : selectedFilePath ? (
             <DiffViewer
               diffText={commitDiff?.diffText ?? ""}
               filePath={commitDiff?.filePath ?? selectedFilePath}
@@ -539,6 +601,7 @@ function CommitRangeDiffWrapper() {
               description="The selected commits have no file differences"
             />
           )}
+          </div>
         </div>
       </div>
     </div>

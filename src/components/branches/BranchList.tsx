@@ -7,19 +7,21 @@ import { cn } from "../../lib/cn";
 import { runBranchPushFlow } from "../../lib/branch-push";
 import { formatDryRunPreview } from "../../lib/git-preview";
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowRight,
   Check,
-  FastForward,
   GitBranch,
   GitMerge,
   LayoutGrid,
   List,
+  MoreHorizontal,
   Plus,
   Tag,
   Trash2,
   UploadCloud,
 } from "lucide-react";
-import { formatRelativeTime, stalenessTone } from "../../lib/format";
+import { formatRelativeTime } from "../../lib/format";
 import { LoadingSpinner } from "../common/LoadingSpinner";
 import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { BranchContextMenu } from "./BranchContextMenu";
@@ -29,6 +31,7 @@ import { appDialog } from "../common/AppDialogProvider";
 import { CreatePullRequestDialog } from "../repository/CreatePullRequestDialog";
 import { findTrackingLocalBranch, describeBranchActivation, useBranchActivation } from "../../lib/branch-activation";
 import type { Branch } from "../../types/git";
+import "./BranchList.css";
 
 function remoteNamesFromBranches(branches: Branch[]) {
   return Array.from(
@@ -62,29 +65,11 @@ function initialBranchViewMode(): BranchViewMode {
   }
 }
 
-/** Staleness chip for a ref's last commit date; neutral when unknown. */
+/** Ref freshness is metadata, not a branch health warning. */
 function StalenessChip({ date, label }: { date?: string | null; label: string }) {
-  const staleness = stalenessTone(date);
-  const title = staleness
-    ? `${label} ${staleness.days === 0 ? "today" : `${staleness.days} day${staleness.days === 1 ? "" : "s"} ago`}`
-    : `${label}: unknown`;
   return (
-    <span
-      className="giteye-chip shrink-0 tabular-nums"
-      data-tone={
-        staleness
-          ? staleness.tone === "fresh"
-            ? "success"
-            : staleness.tone === "recent"
-              ? "accent"
-              : staleness.tone === "aging"
-                ? "warning"
-                : "danger"
-          : undefined
-      }
-      title={title}
-    >
-      {staleness ? formatRelativeTime(date!) : "no commits"}
+    <span className="branch-ref-age" title={date ? `${label}: ${date}` : `${label}: unknown`}>
+      {date ? formatRelativeTime(date) : "No commit date"}
     </span>
   );
 }
@@ -101,10 +86,7 @@ interface BranchCardProps {
   onDelete?: () => void;
 }
 
-/**
- * Card in the branches grid view: name, tracking state, last-commit details,
- * created/staleness info, and the same hover actions as the list rows.
- */
+/** Both layouts share ref identity, tracking details, and the same safe actions. */
 function BranchCard({
   branch,
   trackedBy,
@@ -120,118 +102,79 @@ function BranchCard({
   const behind = branch.behind ?? 0;
 
   return (
-    <div
-      className={cn(
-        "group flex flex-col gap-2 rounded-lg border p-2.5 transition-colors",
-        branch.isCurrent
-          ? "border-[var(--color-accent)]/40 bg-[var(--color-bg-hover)]"
-          : "border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)]/60 hover:bg-[var(--color-bg-surface)]",
-      )}
-      onDoubleClick={onActivate}
+    <article
+      className={cn("branch-ref", branch.isCurrent && "branch-ref-current")}
+      onDoubleClick={() => { if (!activationPending) onActivate(); }}
       onContextMenu={(event) => onContextMenu(event, branch)}
-      title={activationTitle}
+      aria-label={`${branch.shortName}${branch.isCurrent ? ", current branch" : ""}`}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <GitBranch
-          className={cn(
-            "h-3.5 w-3.5 shrink-0",
-            branch.isCurrent ? "text-[var(--color-accent)]" : "text-[var(--color-text-muted)]",
-          )}
-        />
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate text-xs",
-            branch.isCurrent
-              ? "font-medium text-[var(--color-text-primary)]"
-              : "text-[var(--color-text-secondary)]",
-          )}
-        >
+      <div className="branch-ref-identity">
+        <GitBranch className="branch-ref-icon" aria-hidden="true" />
+        <span className="branch-ref-name" title={`${branch.shortName} · ${activationTitle}`}>
           {branch.shortName}
         </span>
         {branch.isCurrent && (
-          <Check className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" aria-label="Current branch" />
+          <span className="branch-ref-current-label"><Check aria-hidden="true" /> Current</span>
         )}
+        <StalenessChip date={branch.lastCommitDate} label="Last commit" />
       </div>
-
-      <div className="flex flex-wrap items-center gap-1">
-        <StalenessChip
-          date={branch.lastCommitDate}
-          label={branch.isRemote ? "Updated" : "Last commit"}
-        />
-        {branch.upstream && (ahead > 0 || behind > 0) && (
-          <span className="giteye-chip shrink-0 tabular-nums" data-tone={behind > 0 ? "warning" : "accent"}>
-            {ahead > 0 ? `${ahead}↑` : ""}
-            {behind > 0 ? `${behind}↓` : ""}
+      <div className="branch-ref-tracking">
+        <span className="branch-ref-upstream" title={branch.upstream ?? trackedBy ?? undefined}>
+          {branch.isRemote
+            ? trackedBy ? `Tracked by ${trackedBy}` : "No local tracking branch"
+            : branch.upstream ? `Tracks ${branch.upstream}` : "No upstream"}
+        </span>
+        {branch.upstream && (
+          <span className="branch-ref-divergence">
+            {ahead > 0 && <span><ArrowUp aria-hidden="true" />{ahead} ahead</span>}
+            {behind > 0 && <span><ArrowDown aria-hidden="true" />{behind} behind</span>}
+            {ahead === 0 && behind === 0 && <span>In sync</span>}
           </span>
         )}
       </div>
-
       {branch.lastCommitSubject && (
-        <p className="min-w-0 truncate text-[11px] text-[var(--color-text-secondary)]" title={branch.lastCommitSubject}>
-          {branch.lastCommitSubject}
-        </p>
+        <p className="branch-ref-subject" title={branch.lastCommitSubject}>{branch.lastCommitSubject}</p>
       )}
-      <p className="min-w-0 truncate text-[10px] text-[var(--color-text-muted)]">
-        {[
-          branch.lastCommitAuthor,
-          branch.lastCommitDate ? formatRelativeTime(branch.lastCommitDate) : null,
-          !branch.isRemote && branch.createdAt
-            ? `created ${formatRelativeTime(branch.createdAt)}`
-            : null,
-          branch.isRemote && trackedBy ? `tracked by ${trackedBy}` : null,
-          branch.isRemote ? null : branch.upstream ? `tracks ${branch.upstream}` : null,
-        ]
-          .filter(Boolean)
-          .join(" · ") || "\u00A0"}
-      </p>
-
-      {(onMerge || onPush || onDelete) && (
-        <div className="mt-auto flex items-center gap-1 border-t border-[var(--color-border-muted)] pt-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+      <div className="branch-ref-footer">
+        <span className="branch-ref-author" title={branch.lastCommitAuthor ?? undefined}>
+          {[
+            branch.lastCommitAuthor,
+            !branch.isRemote && branch.createdAt ? `created ${formatRelativeTime(branch.createdAt)}` : null,
+          ].filter(Boolean).join(" · ")}
+        </span>
+        <div className="branch-ref-actions" onDoubleClick={(event) => event.stopPropagation()}>
+          {!branch.isCurrent && (
+            <button type="button" onClick={onActivate} disabled={activationPending} title={activationTitle} aria-label={activationTitle}>
+              <ArrowRight aria-hidden="true" />
+            </button>
+          )}
           {onMerge && (
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onMerge();
-              }}
-              disabled={activationPending}
-              className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-accent)]"
-              title="Merge into current branch"
-            >
-              <GitMerge className="h-3 w-3" />
+            <button type="button" onClick={onMerge} disabled={activationPending} title={`Merge ${branch.shortName} into current branch`} aria-label={`Merge ${branch.shortName} into current branch`}>
+              <GitMerge aria-hidden="true" />
             </button>
           )}
           {onPush && (
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onPush();
-              }}
-              disabled={activationPending}
-              className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-accent)]"
-              title="Push branch"
-            >
-              <UploadCloud className="h-3 w-3" />
+            <button type="button" onClick={onPush} disabled={activationPending} title={`Push ${branch.shortName}`} aria-label={`Push ${branch.shortName}`}>
+              <UploadCloud aria-hidden="true" />
             </button>
           )}
           {onDelete && (
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onDelete();
-              }}
-              disabled={activationPending}
-              className="ml-auto rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-danger)]"
-              title={branch.isRemote ? "Delete remote branch" : "Delete local branch"}
-            >
-              <Trash2 className="h-3 w-3" />
+            <button type="button" className="branch-ref-delete" onClick={onDelete} disabled={activationPending} title={`Delete ${branch.isRemote ? "remote" : "local"} branch ${branch.shortName}`} aria-label={`Delete ${branch.isRemote ? "remote" : "local"} branch ${branch.shortName}`}>
+              <Trash2 aria-hidden="true" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={(event) => onContextMenu(event, branch)}
+            aria-label={`Actions for ${branch.shortName}`}
+            title={`Actions for ${branch.shortName}`}
+            aria-haspopup="menu"
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </button>
         </div>
-      )}
-    </div>
+      </div>
+    </article>
   );
 }
 
@@ -325,7 +268,12 @@ export function BranchList() {
 
   const openBranchContextMenu = (event: MouseEvent, branch: Branch) => {
     event.preventDefault();
-    setContextBranch({ branch, x: event.clientX, y: event.clientY });
+    const bounds = event.currentTarget.getBoundingClientRect();
+    setContextBranch({
+      branch,
+      x: event.clientX || bounds.left,
+      y: event.clientY || bounds.bottom,
+    });
   };
 
   const createBranchFrom = async (branch: Branch) => {
@@ -425,18 +373,16 @@ export function BranchList() {
   }
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2">
+    <div className="branch-browser">
+      <div className="branch-browser-header">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">Branches & tags</h2>
-          <p className="truncate text-[10.5px] text-[var(--color-text-muted)]">
-            Double-click to activate a branch or inspect a tag.
-          </p>
+          <h2>Branches <span className="branch-browser-total">{localBranches.length + remoteBranches.length}</span></h2>
+          <p>Local and remote refs · tags</p>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="branch-browser-tools">
           <BranchPruneButton repoPath={activeRepoPath} />
           <div
-            className="flex items-center overflow-hidden rounded-md border border-[var(--color-border-muted)]"
+            className="branch-view-switch"
             role="group"
             aria-label="Branch layout"
           >
@@ -445,12 +391,8 @@ export function BranchList() {
               onClick={() => switchViewMode("list")}
               aria-pressed={viewMode === "list"}
               title="List view"
-              className={cn(
-                "p-1.5 transition-colors",
-                viewMode === "list"
-                  ? "bg-[var(--color-bg-hover)] text-[var(--color-accent)]"
-                  : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]",
-              )}
+              aria-label="List view"
+              className={cn(viewMode === "list" && "is-active")}
             >
               <List className="h-3.5 w-3.5" />
             </button>
@@ -459,27 +401,25 @@ export function BranchList() {
               onClick={() => switchViewMode("grid")}
               aria-pressed={viewMode === "grid"}
               title="Card grid view with branch details"
-              className={cn(
-                "p-1.5 transition-colors",
-                viewMode === "grid"
-                  ? "bg-[var(--color-bg-hover)] text-[var(--color-accent)]"
-                  : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]",
-              )}
+              aria-label="Grid view"
+              className={cn(viewMode === "grid" && "is-active")}
             >
               <LayoutGrid className="h-3.5 w-3.5" />
             </button>
           </div>
           <button
+            type="button"
             onClick={() => setShowCreate(!showCreate)}
-            className="giteye-btn giteye-btn-ghost giteye-btn-sm giteye-btn-icon"
+            className="branch-create-toggle"
+            aria-expanded={showCreate}
+            aria-controls="branch-create-form"
+            aria-label="Create branch"
             title="Create branch"
           >
             <Plus className="h-4 w-4" />
+            <span>New branch</span>
           </button>
         </div>
-      </div>
-      <div className="border-b border-[var(--color-border)] px-4 py-1.5 text-[11px] text-[var(--color-text-muted)]">
-        Right-click branches for rename, upstream tracking, force-with-lease push, and remote deletion.
       </div>
 
       {(branchMutationPending || branchMutationError) && (
@@ -490,166 +430,57 @@ export function BranchList() {
         </div>
       )}
       {showCreate && (
-        <div className="px-3 py-2 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+        <form
+          id="branch-create-form"
+          className="branch-create-form"
+          onSubmit={(event) => { event.preventDefault(); handleCreate(); }}
+        >
+          <label className="sr-only" htmlFor="new-branch-name">New branch name</label>
           <input
+            id="new-branch-name"
             value={newBranchName}
-            onChange={(e) => setNewBranchName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-            placeholder="New branch name..."
-            className="w-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded px-2 py-1 text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-accent)]"
+            onChange={(event) => setNewBranchName(event.target.value)}
+            placeholder="New branch name…"
+            className="giteye-input"
             autoFocus
           />
-        </div>
+          <button type="submit" className="giteye-btn giteye-btn-sm" disabled={!newBranchName.trim() || branchMutationPending}>Create & switch</button>
+          <button type="button" className="giteye-btn giteye-btn-ghost giteye-btn-sm" onClick={() => setShowCreate(false)}>Cancel</button>
+        </form>
       )}
 
-      <div className="flex-1 overflow-y-auto py-1">
-        <div className="flex items-center gap-2 px-3 py-1 text-[10px] font-semibold text-[var(--color-text-muted)] uppercase">
-          <span>Local</span>
-          <span className="tabular-nums normal-case">{localBranches.length}</span>
-        </div>
-        {viewMode === "grid" ? (
-          <div className="grid gap-2 px-3 py-2 [grid-template-columns:repeat(auto-fill,minmax(230px,1fr))]">
-            {localBranches.map((branch) => (
-              <BranchCard
-                key={branch.name}
-                branch={branch}
-                activationTitle={describeBranchActivation(branch, branches ?? [])}
-                activationPending={branchActivation.isPending}
-                onActivate={() => branchActivation.activateBranch(branch)}
-                onContextMenu={openBranchContextMenu}
-                onMerge={!branch.isCurrent ? () => void mergeBranch(branch) : undefined}
-                onPush={() => pushBranch(branch, false)}
-                onDelete={!branch.isCurrent ? () => deleteBranch(branch) : undefined}
-              />
-            ))}
-          </div>
-        ) : (
-          localBranches.map((branch) => (
-          <div
-            key={branch.name}
-            className={cn(
-              "flex items-center gap-2 px-3 py-1.5 group cursor-pointer transition-colors",
-              branch.isCurrent
-                ? "bg-[var(--color-bg-hover)]"
-                : "hover:bg-[var(--color-bg-surface)]"
-            )}
-            onDoubleClick={() => branchActivation.activateBranch(branch)}
-            onContextMenu={(event) => openBranchContextMenu(event, branch)}
-            title={branch.isCurrent ? "Current branch" : "Double-click to switch branch, right-click for branch actions"}
-          >
-            <GitBranch
-              className={cn("w-3.5 h-3.5 shrink-0", branch.isCurrent ? "text-[var(--color-accent)]" : "text-[var(--color-text-muted)]")}
-            />
-            <span className="min-w-0 flex-1">
-              <span className={cn("block truncate text-xs", branch.isCurrent ? "text-[var(--color-text-primary)] font-medium" : "text-[var(--color-text-secondary)]")}>
-                {branch.shortName}
-              </span>
-              {branch.upstream && (
-                <span className="block truncate text-[10px] text-[var(--color-text-muted)]">
-                  tracks {branch.upstream}
-                  {branch.ahead ? ` · ${branch.ahead} ahead` : ""}
-                  {branch.behind ? ` · ${branch.behind} behind` : ""}
-                </span>
-              )}
-            </span>
-            {branch.isCurrent && (
-              <Check className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
-            )}
-            {!branch.isCurrent && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  mergeBranch(branch);
-                }}
-                className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-all"
-                title="Merge into current branch"
-              >
-                <GitMerge className="w-3 h-3" />
-              </button>
-            )}
-            {!branch.isRemote && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  pushBranch(branch, false);
-                }}
-                className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-all"
-                title="Push branch"
-              >
-                <UploadCloud className="w-3 h-3" />
-              </button>
-            )}
-            {!branch.isCurrent && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  deleteBranch(branch);
-                }}
-                className="rounded p-0.5 text-[var(--color-text-muted)] opacity-0 transition-all hover:text-[var(--color-danger)] group-focus-within:opacity-100 group-hover:opacity-100"
-                title="Delete local branch"
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-        )))}
-
-        {remoteBranches.length > 0 && (
-          <>
-            <div className="flex items-center gap-2 px-3 pt-3 pb-1 text-[10px] font-semibold text-[var(--color-text-muted)] uppercase">
-              <span>Remote</span>
-              <span className="tabular-nums normal-case">{remoteBranches.length}</span>
-            </div>
-            {remoteBranches.map((branch) => {
-              const trackedBy = trackedByLocal(branch);
-              return (
-              <div
-                key={branch.name}
-                className="group flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--color-bg-surface)] cursor-pointer text-xs text-[var(--color-text-secondary)]"
-                onDoubleClick={() => branchActivation.activateBranch(branch)}
-                onContextMenu={(event) => openBranchContextMenu(event, branch)}
-                title={trackedBy ? `Double-click to fast-forward "${trackedBy}" to ${branch.shortName}` : `Double-click to create a local branch tracking ${branch.shortName}`}
-              >
-                <GitBranch className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
-                <span className="min-w-0 flex-1 truncate">{branch.shortName}</span>
-                {trackedBy && (
-                  <span className="hidden shrink-0 truncate text-[10px] text-[var(--color-accent)] xl:inline" title={`Tracked by ${trackedBy}`}>
-                    {trackedBy}
-                  </span>
-                )}
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    branchActivation.activateBranch(branch);
-                  }}
-                  disabled={branchActivation.isPending}
-                  className="rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-accent)] opacity-0 transition-all hover:bg-[var(--color-bg-surface)] group-focus-within:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed"
-                  title={trackedBy ? `Fast-forward "${trackedBy}" to this remote branch` : "Create a tracking local branch and check it out"}
-                >
-                  {trackedBy ? <FastForward className="h-3 w-3" /> : <ArrowRight className="h-3 w-3" />}
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteRemoteBranch(branch);
-                  }}
-                  className="rounded p-0.5 text-[var(--color-text-muted)] opacity-0 transition-all hover:text-[var(--color-danger)] group-focus-within:opacity-100 group-hover:opacity-100"
-                  title="Delete remote branch"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
+      <div className="branch-browser-content">
+        {[
+          { label: "Local", refs: localBranches },
+          { label: "Remote", refs: remoteBranches },
+        ].map(({ label, refs }) => (
+          <section className="branch-ref-group" key={label} aria-label={`${label} branches`}>
+            <h3 className="branch-group-heading">{label}<span>{refs.length}</span></h3>
+            {refs.length === 0 ? (
+              <p className="branch-group-empty">No {label.toLowerCase()} branches.</p>
+            ) : (
+              <div className={cn("branch-refs", viewMode === "grid" ? "branch-refs-grid" : "branch-refs-list")}>
+                {refs.map((branch) => (
+                  <BranchCard
+                    key={branch.name}
+                    branch={branch}
+                    trackedBy={branch.isRemote ? trackedByLocal(branch) : undefined}
+                    activationTitle={describeBranchActivation(branch, branches ?? [])}
+                    activationPending={branchMutationPending}
+                    onActivate={() => branchActivation.activateBranch(branch)}
+                    onContextMenu={openBranchContextMenu}
+                    onMerge={!branch.isCurrent && !branch.isRemote ? () => void mergeBranch(branch) : undefined}
+                    onPush={!branch.isRemote ? () => void pushBranch(branch, false) : undefined}
+                    onDelete={!branch.isCurrent ? () => branch.isRemote ? void deleteRemoteBranch(branch) : deleteBranch(branch) : undefined}
+                  />
+                ))}
               </div>
-              );
-            })}
-          </>
-        )}
-
-        {tags.length > 0 ? (
-          <>
-            <div className="flex items-center gap-2 px-3 pb-1 pt-3 text-[10px] font-semibold uppercase text-[var(--color-text-muted)]">
-              <span>Tags</span>
-              <span className="tabular-nums normal-case">{tags.length}</span>
-            </div>
+            )}
+          </section>
+        ))}
+        {tags.length > 0 && (
+          <section className="branch-ref-group" aria-label="Tags">
+            <h3 className="branch-group-heading">Tags<span>{tags.length}</span></h3>
             {tags.map((tag) => (
               <button
                 key={tag.name}
@@ -659,18 +490,17 @@ export function BranchList() {
                   setActiveView("workspace");
                 }}
                 onClick={() => setSelectedCommitHash(tag.commitHash)}
-                className="group flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-surface)]"
+                className="branch-tag-row"
                 title={`Tag ${tag.name} · ${tag.shortHash} · double-click to inspect commit`}
               >
-                <Tag className="h-3.5 w-3.5 shrink-0 text-[var(--color-warning)]" />
-                <span className="min-w-0 flex-1 truncate">{tag.name}</span>
-                <span className="shrink-0 font-mono text-[10px] text-[var(--color-text-muted)]">
-                  {tag.shortHash}
-                </span>
+                <Tag aria-hidden="true" />
+                <span>{tag.name}</span>
+                <code>{tag.shortHash}</code>
               </button>
             ))}
-          </>
-        ) : null}
+          </section>
+        )}
+        <p className="branch-browser-hint">Double-click a ref to activate. Open its actions for tracking, rename and more.</p>
       </div>
 
       <BranchSwitchDialog

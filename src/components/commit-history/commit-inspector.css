@@ -1,0 +1,30 @@
+.giteye-commit-inspector {
+  container-type: inline-size;
+  container-name: commit-inspector;
+}
+
+.giteye-inspector-section {
+  padding: var(--space-2) var(--space-3);
+}
+
+.giteye-compare-inspector .giteye-compare-open,
+.giteye-compare-inspector .giteye-compare-back {
+  display: none;
+}
+
+@container commit-inspector (max-width: 560px) {
+  .giteye-compare-files {
+    width: 100%;
+    border-right: 0;
+  }
+
+  .giteye-compare-inspector .giteye-compare-open,
+  .giteye-compare-inspector .giteye-compare-back {
+    display: inline-flex;
+  }
+
+  .giteye-compare-content[data-show-diff="false"] .giteye-compare-diff,
+  .giteye-compare-content[data-show-diff="true"] .giteye-compare-files {
+    display: none;
+  }
+}
