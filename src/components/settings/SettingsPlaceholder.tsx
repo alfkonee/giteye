@@ -239,9 +239,9 @@ export function SettingsPlaceholder() {
     aiProviders[0];
   const aiModelRequest = selectedAiProvider
     ? {
-        provider: aiProvider,
-        apiKey: aiApiKey.trim() || null,
-      }
+      provider: aiProvider,
+      apiKey: aiApiKey.trim() || null,
+    }
     : null;
   const aiModelsQuery = useQuery(
     gitQueries.aiModels(
@@ -466,9 +466,9 @@ export function SettingsPlaceholder() {
   };
 
   return (
-    <div className="flex h-full min-w-0 flex-1 flex-col bg-[var(--color-bg-primary)]">
-      <div className="shrink-0 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] px-6 pt-5">
-        <div className="flex items-start justify-between gap-6">
+    <div className="giteye-settings flex h-full min-w-0 flex-1 flex-col bg-[var(--color-bg-primary)]">
+      <div className="giteye-settings-heading shrink-0 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] px-6 pt-5">
+        <div className="giteye-settings-actions flex items-start justify-between gap-6">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-text-muted)]">
               System Preferences
@@ -497,7 +497,7 @@ export function SettingsPlaceholder() {
           </div>
         </div>
         <nav
-          className="mt-4 flex items-center gap-1 overflow-x-auto"
+          className="giteye-secondary-nav mt-3 flex items-center gap-1 overflow-x-auto pb-2"
           role="tablist"
           aria-label="Settings sections"
         >
@@ -526,8 +526,8 @@ export function SettingsPlaceholder() {
         </nav>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-3xl space-y-5">
+      <div className="giteye-settings-content min-h-0 flex-1 overflow-y-auto p-6">
+        <div className="giteye-settings-sections mx-auto max-w-3xl space-y-5">
           {activeTab === "about" && <AboutSettings />}
           {activeTab === "appearance" && (
             <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
@@ -897,7 +897,7 @@ export function SettingsPlaceholder() {
                             selectedMergeProvider.apiKeySource === "environment"
                               ? "Configured via environment"
                               : selectedMergeProvider.apiKeySource ===
-                                  "keychain"
+                                "keychain"
                                 ? "Stored in OS keychain — leave blank to keep"
                                 : "Paste this provider's API key"
                           }

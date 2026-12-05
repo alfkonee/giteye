@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gitMutations, gitQueries } from "../../lib/git-data";
 import { useAppStore } from "../../stores/app-store";
 import { Plus, Minus, ChevronDown, ChevronRight, Archive, Trash2 } from "lucide-react";
-import { useState, type MouseEvent } from "react";
+import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import { LoadingSpinner } from "../common/LoadingSpinner";
 import { EmptyState } from "../common/EmptyState";
 import { cn } from "../../lib/cn";
@@ -334,10 +334,22 @@ export function FileStatusList({ title, files, isLoading, repoPath, staged }: Fi
       onSuccess: (absolutePath) => openRepository.mutate(absolutePath),
     });
   };
+  const inspectSelection = (event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => {
+    if ("key" in event && event.key !== "Enter" && event.key !== " ") return;
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest("button, a, input, textarea, select")) return;
+    const trigger = target.closest<HTMLElement>('[role="button"]');
+    if (!trigger || !event.currentTarget.contains(trigger)) return;
+    trigger.dispatchEvent(new CustomEvent("giteye:inspect-selection", { bubbles: true }));
+  };
 
   return (
-    <div className="border-b border-[var(--color-border)] bg-[var(--color-bg-primary)]">
-      <div className="sticky top-0 z-10 flex items-center gap-1.5 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)]/95 px-2 py-1 backdrop-blur">
+    <div
+      className="giteye-working-files border-b border-[var(--color-border)] bg-[var(--color-bg-primary)]"
+      onClick={inspectSelection}
+      onKeyDown={inspectSelection}
+    >
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)]/95 px-2 py-1 backdrop-blur">
         <button
           onClick={() => setCollapsed(!collapsed)}
           className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
@@ -406,6 +418,7 @@ export function FileStatusList({ title, files, isLoading, repoPath, staged }: Fi
             <div className="space-y-1">
               {groups.map((group) => (
                 <div key={group.key} className="overflow-hidden rounded-md bg-[var(--color-bg-secondary)]/35 ring-1 ring-inset ring-[var(--color-border-muted)]/70">
+                  {group.title !== title ? (
                   <div className="flex items-center gap-1.5 border-b border-[var(--color-border-muted)]/60 bg-[var(--color-bg-tertiary)]/30 px-2 py-1">
                     <span className={cn("h-2 w-2 rounded-full", group.accentClass)} />
                     <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
@@ -415,6 +428,7 @@ export function FileStatusList({ title, files, isLoading, repoPath, staged }: Fi
                       {group.files.length}
                     </span>
                   </div>
+                  ) : null}
                   {viewMode === "tree" ? (
                     <FileTree
                       items={group.files}
@@ -477,8 +491,12 @@ export function FileStatusList({ title, files, isLoading, repoPath, staged }: Fi
                         return (
                           <div
                             key={file.path}
+                            role="button"
+                            tabIndex={0}
+                            aria-pressed={isSelected}
+                            aria-label={`${file.path}, ${staged ? "staged" : "unstaged"}`}
                             className={cn(
-                              "group grid min-h-[24px] cursor-pointer items-center gap-1.5 px-1.5 transition-colors",
+                              "giteye-file-row group grid min-h-[24px] cursor-pointer items-center gap-1.5 px-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]",
                               isSelected
                                 ? "giteye-selected-row"
                                 : "hover:bg-[var(--color-bg-hover)]",
@@ -486,6 +504,13 @@ export function FileStatusList({ title, files, isLoading, repoPath, staged }: Fi
                             style={{ gridTemplateColumns: listColumns }}
                             onClick={() => handleFileClick(file)}
                             onContextMenu={(event) => openFileContextMenu(event, file)}
+                            onKeyDown={(event) => {
+                              if (event.target !== event.currentTarget) return;
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                handleFileClick(file);
+                              }
+                            }}
                           >
                             <StatusBadge status={status} className="h-3.5 w-3.5 text-[8.5px]" />
                             <div className="min-w-0">

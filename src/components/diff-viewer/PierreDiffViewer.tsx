@@ -68,7 +68,7 @@ export function PierreDiffViewer({
       patch={props.diffText}
       options={options}
       selectedLines={selectedLines}
-      className="h-full"
+      className="giteye-diff h-full"
     />
   );
 }

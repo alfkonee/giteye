@@ -5,6 +5,7 @@ import { RepositoryWorkspace } from "../components/repository/RepositoryWorkspac
 import { Providers } from "./providers";
 import { ToolchainGate } from "../components/toolchain/ToolchainSetup";
 import { resolveTheme, useSystemPrefersDark } from "../lib/theme";
+import "../lib/density";
 
 export default function App() {
   return (

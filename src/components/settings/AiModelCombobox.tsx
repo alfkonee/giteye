@@ -185,13 +185,13 @@ export function AiModelCombobox({
           ref={parentRef}
           id="ai-model-listbox"
           role="listbox"
-          className="fixed z-[110] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] shadow-[var(--shadow-elevated)]"
+          className="giteye-menu-popover fixed z-[110] overflow-y-auto rounded-lg border border-[var(--menu-line)] bg-[var(--menu-surface)] text-[var(--menu-text)] shadow-[var(--shadow-elevated)]"
           style={dropdownStyle}
         >
           {isLoading ? (
-            <div className="flex h-full items-center px-3 text-[12px] text-[var(--color-text-muted)]">Loading models…</div>
+            <div className="flex h-full items-center px-3 text-[12px] text-[var(--menu-muted)]">Loading models…</div>
           ) : filteredModels.length === 0 ? (
-            <div className="flex h-full items-center px-3 text-[12px] text-[var(--color-text-muted)]">No models available</div>
+            <div className="flex h-full items-center px-3 text-[12px] text-[var(--menu-muted)]">No models available</div>
           ) : (
             <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
               {virtualizer.getVirtualItems().map((virtualRow) => {
@@ -208,9 +208,11 @@ export function AiModelCombobox({
                     onMouseEnter={() => setActiveIndex(virtualRow.index)}
                     onClick={() => selectModel(model)}
                     className={cn(
-                      "absolute left-0 top-0 flex w-full items-center gap-3 px-3 text-left hover:bg-[var(--color-bg-hover)]",
-                      selected && "giteye-selected-row",
-                      activeIndex === virtualRow.index && "bg-[var(--color-bg-hover)]",
+                      "absolute left-1 top-0 flex w-[calc(100%-0.5rem)] items-center gap-3 rounded-md border px-2 text-left transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--menu-selected-line)]",
+                      activeIndex === virtualRow.index
+                        ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)]"
+                        : "border-transparent hover:bg-[var(--menu-hover)]",
+                      selected && activeIndex !== virtualRow.index && "bg-[var(--menu-hover)]",
                     )}
                     style={{
                       height: virtualRow.size,
@@ -218,11 +220,11 @@ export function AiModelCombobox({
                     }}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12px] font-medium text-[var(--color-text-primary)]">{model.label}</span>
-                      <span className="block truncate font-mono text-[10px] text-[var(--color-text-muted)]">{model.id}</span>
+                      <span className={cn("block truncate text-[12px] text-[var(--menu-text)]", selected && "font-medium")}>{model.label}</span>
+                      <span className="block truncate font-mono text-[10px] text-[var(--menu-muted)]">{model.id}</span>
                     </span>
                     {model.contextLength !== null && (
-                      <span className="giteye-chip shrink-0">{formatContextLength(model.contextLength)} ctx</span>
+                      <span className="shrink-0 text-[10px] text-[var(--menu-muted)]">{formatContextLength(model.contextLength)} ctx</span>
                     )}
                   </button>
                 );

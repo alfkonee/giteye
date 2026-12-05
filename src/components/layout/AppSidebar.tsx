@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Bell, Circle, FolderGit2, GitBranch, Home, Plus, Search, Settings, X } from "lucide-react";
+import { Bell, Circle, Eye, FolderGit2, GitBranch, Home, Plus, Search, Settings, X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gitMutations, gitQueries } from "../../lib/git-data";
 import { useAppStore } from "../../stores/app-store";
@@ -10,8 +10,13 @@ import { formatRelativeTime } from "../../lib/format";
 import { openCommandPalette } from "../../lib/command-palette";
 import { getShortcutBinding } from "../../lib/shortcuts";
 import { Select } from "../ui";
+import { RepositoryTabs } from "./RepositoryTabs";
+import { SidebarSection } from "./sidebar/SidebarNav";
+import { useSidebarSection } from "../../lib/sidebar-sections";
 
 export function AppSidebar({ children }: { children?: ReactNode }) {
+  const [currentSpaceExpanded, toggleCurrentSpace] = useSidebarSection("current-space");
+  const [accountsExpanded, toggleAccounts] = useSidebarSection("accounts");
   const queryClient = useQueryClient();
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
   const openRepoPaths = useAppStore((s) => s.openRepoPaths);
@@ -45,56 +50,71 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
 
   return (
     <>
-      <aside className="giteye-sidebar flex shrink-0 flex-col border-r border-[var(--color-border-muted)]">
-        <div className="flex items-center gap-2.5 px-4 pb-4 pt-5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--color-accent)] text-white">
-            <GitBranch className="h-[18px] w-[18px]" />
-          </span>
-          <span className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)]">GitEye</span>
-        </div>
-
-        <div className="px-3 pb-4">
-          <Select
-            ariaLabel="Active workspace"
-            value={activeRepoPath ?? ""}
-            onValueChange={(value) => {
-              if (value) setActiveRepoPath(value);
-            }}
-            placeholder={openRepoPaths.length > 0 ? "Select workspace" : "No workspace open"}
-            options={openRepoPaths.map((repoPath) => ({ value: repoPath, label: basename(repoPath) }))}
+      <aside className="giteye-sidebar flex min-h-0 shrink-0 flex-col !border-[var(--menu-line)] !bg-[var(--menu-surface)] text-[var(--menu-text)]">
+        <div className="shrink-0 space-y-3 px-3 pb-2 pt-3">
+          <button
+            type="button"
+            onClick={openCommandPalette}
+            aria-label="Search commands"
+            title="Search commands"
+            className="flex h-8 w-full items-center gap-2 rounded-md border border-[var(--menu-line)] bg-[var(--menu-hover)] px-2.5 text-left text-[12px] text-[var(--menu-muted)] hover:border-[var(--menu-selected-line)] focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)] max-[820px]:hidden"
+          >
+            <Search className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+            <span className="min-w-0 flex-1 truncate">Search commands…</span>
+            <kbd className="text-[10px]">{getShortcutBinding("command-palette").replace("Mod+", "⌘")}</kbd>
+          </button>
+          <SidebarSection
+            title="Current space"
+            expanded={currentSpaceExpanded}
+            onToggle={toggleCurrentSpace}
           />
+          {currentSpaceExpanded && (
+            <Select
+              ariaLabel="Active workspace"
+              className="!min-h-8 !rounded-md !border-[var(--menu-line)] !bg-transparent !text-[var(--menu-text)]"
+              value={activeRepoPath ?? ""}
+              onValueChange={(value) => {
+                if (value) setActiveRepoPath(value);
+              }}
+              placeholder={openRepoPaths.length > 0 ? "Select workspace" : "No workspace open"}
+              options={openRepoPaths.map((repoPath) => ({
+                value: repoPath,
+                label: `${basename(repoPath)} · ${repoPath}`,
+              }))}
+            />
+          )}
         </div>
 
         {!activeRepoPath ? (
-          <nav className="space-y-1 px-3 pb-2">
+          <nav aria-label="Global navigation" className="space-y-0.5 px-2 pb-2">
             <button
               type="button"
               onClick={() => setGlobalView("repo-hub")}
               aria-current={route.area === "global" && globalView === "repo-hub" ? "page" : undefined}
-              className="giteye-side-nav"
+              className={cn("flex h-8 w-full items-center gap-2 rounded-md border px-2 text-left text-[12px] [&_svg]:stroke-[1.5]", route.area === "global" && globalView === "repo-hub" ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)]" : "border-transparent hover:bg-[var(--menu-hover)]")}
             >
-              <Home className={cn("h-4 w-4", route.area === "global" && globalView === "repo-hub" && "text-[var(--color-accent)]")} />
+              <Home className="h-4 w-4 text-[var(--menu-muted)]" />
               Repo Hub
             </button>
             <button
               type="button"
               onClick={() => setGlobalView("settings")}
               aria-current={route.area === "global" && globalView === "settings" ? "page" : undefined}
-              className="giteye-side-nav"
+              className={cn("flex h-8 w-full items-center gap-2 rounded-md border px-2 text-left text-[12px] [&_svg]:stroke-[1.5]", route.area === "global" && globalView === "settings" ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)]" : "border-transparent hover:bg-[var(--menu-hover)]")}
             >
-              <Settings className="h-4 w-4" />
+              <Settings className="h-4 w-4 text-[var(--menu-muted)]" />
               Settings
             </button>
             <button
               type="button"
               onClick={toggleActivityPanel}
               aria-expanded={activityPanelOpen}
-              className={cn("giteye-side-nav", activityPanelOpen && "bg-[var(--color-bg-selected-muted)] text-[var(--color-text-primary)]")}
+              className={cn("flex h-8 w-full items-center gap-2 rounded-md border px-2 text-left text-[12px] [&_svg]:stroke-[1.5]", activityPanelOpen ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)]" : "border-transparent hover:bg-[var(--menu-hover)]")}
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-4 w-4 text-[var(--menu-muted)]" />
               Activity
               {operationTranscript.length > 0 && (
-                <span className="ml-auto giteye-chip h-4 min-w-4 justify-center px-1 text-[9px] text-[var(--color-accent)]">
+                <span className="ml-auto text-[10px] tabular-nums text-[var(--menu-muted)]">
                   {Math.min(operationTranscript.length, 99)}
                 </span>
               )}
@@ -105,33 +125,15 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
         {children ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
         ) : (
-          <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
-            <div className="my-4 h-px bg-[var(--color-border-muted)]" />
-            <div className="px-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]">Workspaces</div>
-            {openRepoPaths.length > 0 ? (
-              <div className="mt-2 space-y-1">
-                {openRepoPaths.map((repoPath) => (
-                  <button
-                    key={repoPath}
-                    type="button"
-                    onClick={() => setActiveRepoPath(repoPath)}
-                    className="giteye-side-nav min-h-8 text-xs"
-                    title={repoPath}
-                  >
-                    <FolderGit2 className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
-                    <span className="truncate">{basename(repoPath)}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="giteye-card mt-2 space-y-2 p-3 text-xs text-[var(--color-text-secondary)]">
-                <span className="giteye-chip">No sessions</span>
-                <p>Open or clone a repository to start a workspace.</p>
-              </div>
-            )}
-            <div className="my-4 h-px bg-[var(--color-border-muted)]" />
-            <div className="px-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]">Accounts</div>
-            <div className="giteye-card mt-2 space-y-2 p-3 text-xs text-[var(--color-text-secondary)]">
+          <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+            <div className="my-3 h-px bg-[var(--menu-line)]" />
+            <SidebarSection
+              title="Accounts"
+              expanded={accountsExpanded}
+              onToggle={toggleAccounts}
+            />
+            {accountsExpanded && (
+              <div className="mt-2 space-y-2 px-2 text-[11px] leading-5 text-[var(--menu-muted)]">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="giteye-chip">
                   <GitBranch className="h-3 w-3" />
@@ -147,14 +149,17 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
                 <Plus className="h-3.5 w-3.5" />
                 Add Account
               </button>
-            </div>
+              </div>
+            )}
           </nav>
         )}
 
-        <div className="space-y-3 border-t border-[var(--color-border-muted)] px-3 py-3">
-          <button type="button" className="giteye-side-nav" onClick={() => void handleInitRepository()}>
-            <Plus className="h-4 w-4" />
-            New Repository
+        <RepositoryTabs />
+
+        <div className="shrink-0 space-y-2 border-t border-[var(--menu-line)] px-3 py-2">
+          <button type="button" className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-[var(--menu-text)] hover:bg-[var(--menu-hover)]" onClick={() => void handleInitRepository()}>
+            <Plus className="h-4 w-4 stroke-[1.5] text-[var(--menu-muted)]" />
+            New repository
           </button>
           <div className="flex items-center gap-2.5 px-1">
             <span className="giteye-avatar h-8 w-8">{initials}</span>
@@ -234,6 +239,7 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
 
 export function useAppChromeSlots() {
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const { data: repoInfo } = useQuery(gitQueries.repositoryInfo(activeRepoPath));
   const paletteKeys = getShortcutBinding("command-palette").replace("Mod+", "⌘");
   const setGlobalView = useAppStore((s) => s.setGlobalView);
@@ -243,21 +249,19 @@ export function useAppChromeSlots() {
   const operationTranscript = useNoticeStore((s) => s.operationTranscript);
 
   return {
-    leading: repoInfo ? (
-      <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-semibold text-[var(--color-text-primary)]">
-        <FolderGit2 className="h-4 w-4 shrink-0 text-[var(--color-accent)]" />
-        <span className="max-w-[180px] truncate">{repoInfo.name}</span>
-        <span className="text-[var(--color-text-muted)]">/</span>
-        <GitBranch className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" />
-        <span className="max-w-[160px] truncate font-medium text-[var(--color-text-secondary)]">{repoInfo.currentBranch}</span>
-      </span>
-    ) : (
-      <span className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--color-text-primary)]">
-        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--color-accent)] text-white">
-          <GitBranch className="h-3.5 w-3.5" />
-        </span>
-        GitEye
-      </span>
+    leading: (
+      <>
+        <span className="flex shrink-0 items-center gap-1.5 text-sm font-semibold"><Eye aria-hidden="true" className="h-5 w-5" />GitEye</span>
+        {repoInfo && (
+          <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-semibold text-[var(--color-text-primary)]">
+            <FolderGit2 className="h-4 w-4 shrink-0 text-[var(--color-accent)]" />
+            <span className="max-w-[180px] truncate">{repoInfo.name}</span>
+            <span className="text-[var(--color-text-muted)]">/</span>
+            <GitBranch className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" />
+            <span className="max-w-[160px] truncate font-medium text-[var(--color-text-secondary)]">{repoInfo.currentBranch}</span>
+          </span>
+        )}
+      </>
     ),
     trailing: (
       <>
@@ -266,7 +270,7 @@ export function useAppChromeSlots() {
           onClick={openCommandPalette}
           aria-label="Search commands"
           title="Search commands"
-          className="giteye-input giteye-command-search flex h-8 items-center gap-2 px-2.5 text-left text-[12px] text-[var(--color-text-muted)]"
+          className={cn("giteye-input giteye-command-search flex h-8 items-center gap-2 px-2.5 text-left text-[12px] text-[var(--color-text-muted)]", (!activeRepoPath || !sidebarCollapsed) && "min-[821px]:!hidden")}
         >
           <Search className="h-3.5 w-3.5 shrink-0" />
           <span className="giteye-command-search-label min-w-0 flex-1 truncate">Search commands…</span>

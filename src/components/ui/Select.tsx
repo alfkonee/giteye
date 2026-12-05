@@ -160,7 +160,7 @@ export function Select({
               maxHeight: MENU_MAX_HEIGHT,
             }}
             className={cn(
-              "z-[9999] overflow-y-auto overscroll-contain rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.45),0_2px_8px_rgba(0,0,0,0.3)]",
+              "giteye-menu-popover z-[9999] overflow-y-auto overscroll-contain rounded-lg border border-[var(--menu-line)] bg-[var(--menu-surface)] p-1 text-[var(--menu-text)] shadow-[var(--shadow-elevated)]",
               listClassName,
             )}
           >
@@ -178,17 +178,17 @@ export function Select({
                   onMouseEnter={() => !option.disabled && setHighlighted(index)}
                   onClick={() => commit(index)}
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] font-medium outline-none transition-colors",
-                    isSelected
-                      ? "bg-[var(--color-accent-muted)] text-[var(--color-text-primary)]"
-                      : isHighlighted
-                        ? "bg-[var(--color-bg-hover)] text-[var(--color-text-primary)]"
-                        : "text-[var(--color-text-secondary)]",
+                    "flex min-h-8 w-full items-center gap-2 rounded-md border px-2.5 py-1 text-left text-[12px] outline-none transition-colors",
+                    isHighlighted
+                      ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)] text-[var(--menu-text)]"
+                      : isSelected
+                        ? "border-transparent bg-[var(--menu-hover)] text-[var(--menu-text)]"
+                        : "border-transparent text-[var(--menu-text)]",
                     option.disabled && "cursor-not-allowed opacity-50",
                   )}
                 >
                   <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                  {isSelected ? <Check className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" /> : null}
+                  {isSelected ? <Check className="h-3.5 w-3.5 shrink-0 text-[var(--menu-muted)]" /> : null}
                 </button>
               );
             })}

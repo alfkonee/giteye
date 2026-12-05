@@ -1,7 +1,8 @@
-import { useState, type MouseEvent } from "react";
+import { type MouseEvent } from "react";
 import { ChevronDown, ChevronRight, Folder, GitBranch, Globe } from "lucide-react";
 import { cn } from "../../../lib/cn";
 import type { Branch } from "../../../types/git";
+import { useSidebarSection } from "../../../lib/sidebar-sections";
 
 export interface BranchTreeNode {
   folders: Map<string, BranchTreeNode>;
@@ -37,11 +38,13 @@ function buildBranchTree(branches: Branch[]): BranchTreeNode {
 
 export function BranchTree({
   branches,
+  sectionKey,
   onSwitch,
   onContextMenu,
   describeActivation,
 }: {
   branches: Branch[];
+  sectionKey: "local" | "remote";
   onSwitch: (branch: Branch) => void;
   onContextMenu: (event: MouseEvent, branch: Branch) => void;
   describeActivation: (branch: Branch) => string;
@@ -52,6 +55,7 @@ export function BranchTree({
       <BranchTreeContents
         node={tree}
         depth={0}
+        sectionKey={`branch-folder:${sectionKey}`}
         onSwitch={onSwitch}
         onContextMenu={onContextMenu}
         describeActivation={describeActivation}
@@ -63,12 +67,14 @@ export function BranchTree({
 function BranchTreeContents({
   node,
   depth,
+  sectionKey,
   onSwitch,
   onContextMenu,
   describeActivation,
 }: {
   node: BranchTreeNode;
   depth: number;
+  sectionKey: string;
   onSwitch: (branch: Branch) => void;
   onContextMenu: (event: MouseEvent, branch: Branch) => void;
   describeActivation: (branch: Branch) => string;
@@ -81,6 +87,7 @@ function BranchTreeContents({
           name={name}
           node={folder}
           depth={depth}
+          sectionKey={`${sectionKey}/${name}`}
           onSwitch={onSwitch}
           onContextMenu={onContextMenu}
           describeActivation={describeActivation}
@@ -92,19 +99,27 @@ function BranchTreeContents({
           type="button"
           onDoubleClick={() => onSwitch(branch)}
           onContextMenu={(event) => onContextMenu(event, branch)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onSwitch(branch);
+            }
+          }}
+          aria-label={branch.shortName}
+          aria-current={branch.isCurrent ? "true" : undefined}
           title={describeActivation(branch)}
           style={{ paddingLeft: `${24 + depth * 14}px` }}
           className={cn(
-            "giteye-row mx-1.5 flex w-[calc(100%-0.75rem)] items-center gap-2 rounded-md pr-2 text-left text-[12px] transition-colors",
+            "giteye-repository-ref-row mx-2 flex h-7 w-[calc(100%-1rem)] items-center gap-2 rounded-md border pr-2 text-left text-[12px] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)] [&_svg]:stroke-[1.5]",
             branch.isCurrent
-              ? "giteye-nav-active text-[13px] !font-bold tracking-[0.01em] text-[var(--color-text-primary)]"
-              : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]",
+              ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)] font-medium text-[var(--menu-text)]"
+              : "border-transparent text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]",
           )}
         >
           {branch.isRemote ? <Globe className="h-3.5 w-3.5 shrink-0" /> : <GitBranch className="h-3.5 w-3.5 shrink-0" />}
           <span className="min-w-0 flex-1 truncate">{label}</span>
           {branch.upstream && !branch.isRemote ? (
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-text-muted)]" title={trackingLabel(branch)} />
+            <span className="h-1 w-1 shrink-0 rounded-full bg-[var(--menu-muted)]" title={trackingLabel(branch)} />
           ) : null}
         </button>
       ))}
@@ -116,6 +131,7 @@ function BranchFolder({
   name,
   node,
   depth,
+  sectionKey,
   onSwitch,
   onContextMenu,
   describeActivation,
@@ -123,20 +139,21 @@ function BranchFolder({
   name: string;
   node: BranchTreeNode;
   depth: number;
+  sectionKey: string;
   onSwitch: (branch: Branch) => void;
   onContextMenu: (event: MouseEvent, branch: Branch) => void;
   describeActivation: (branch: Branch) => string;
 }) {
-  const [expanded, setExpanded] = useState(depth === 0);
+  const [expanded, toggle] = useSidebarSection(sectionKey, depth === 0);
   const count = node.branches.length + [...node.folders.values()].reduce((total, folder) => total + countBranchTree(folder), 0);
   return (
     <>
       <button
         type="button"
         aria-expanded={expanded}
-        onClick={() => setExpanded((value) => !value)}
+        onClick={toggle}
         style={{ paddingLeft: `${18 + depth * 14}px` }}
-        className="giteye-row mx-1.5 flex w-[calc(100%-0.75rem)] items-center gap-1.5 rounded-md pr-2 text-left text-[12px] text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
+        className="giteye-repository-ref-row mx-2 flex h-7 w-[calc(100%-1rem)] items-center gap-1.5 rounded-md pr-2 text-left text-[12px] text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)] focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)] [&_svg]:shrink-0 [&_svg]:stroke-[1.5]"
       >
         {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
         <Folder className="h-3.5 w-3.5" />
@@ -147,6 +164,7 @@ function BranchFolder({
         <BranchTreeContents
           node={node}
           depth={depth + 1}
+          sectionKey={sectionKey}
           onSwitch={onSwitch}
           onContextMenu={onContextMenu}
           describeActivation={describeActivation}
@@ -162,7 +180,7 @@ function countBranchTree(node: BranchTreeNode): number {
 
 export function ShowMoreButton({ expanded, hiddenCount, onClick }: { expanded: boolean; hiddenCount: number; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="giteye-menu-item mx-6 mb-1 rounded px-2 py-1 text-xs font-medium text-[var(--color-accent)] hover:bg-[var(--color-bg-hover)]">
+    <button type="button" onClick={onClick} className="giteye-repository-ref-row mx-6 mb-1 h-7 rounded px-2 text-[11px] text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]">
       {expanded ? "Show less" : `Show ${hiddenCount} more`}
     </button>
   );

@@ -188,8 +188,10 @@ export function RefPill({
         }
       } : undefined}
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium",
-        displayRef.isTag
+        menuItem
+          ? "giteye-menu-item inline-flex w-full min-w-0 items-center gap-2 text-left text-xs text-[var(--menu-text)]"
+          : "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium",
+        !menuItem && (displayRef.isTag
           ? "border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]"
           : onSelectedRow
             ? displayRef.isRemote
@@ -197,12 +199,12 @@ export function RefPill({
               : "border-[var(--color-accent)]/30 bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
             : displayRef.isRemote
               ? "border-[var(--color-text-muted)]/25 bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)]"
-              : "border-[var(--color-accent)]/25 bg-[var(--color-accent)]/10 text-[var(--color-accent)]",
+              : "border-[var(--color-accent)]/25 bg-[var(--color-accent)]/10 text-[var(--color-accent)]"),
         interactive && "cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]",
         className,
       )}
     >
-      <Icon className="h-2.5 w-2.5 shrink-0" />
+      <Icon className={menuItem ? "h-3.5 w-3.5 shrink-0 text-[var(--menu-muted)]" : "h-2.5 w-2.5 shrink-0"} />
       <span className="truncate">{displayRef.label}</span>
       {displayRef.hasTrackingRemote && (
         <Cloud className="h-2.5 w-2.5 shrink-0" aria-label="Tracking branch on this commit" />

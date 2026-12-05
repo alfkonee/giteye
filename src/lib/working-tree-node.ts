@@ -1,7 +1,7 @@
 /**
- * Sentinel "commit" that represents the uncommitted working tree. It is
- * selected like a real commit (top row of the history graph) but resolves to
- * the commit UI in the detail pane instead of commit details.
+ * Sentinel "commit" that represents the uncommitted working tree in the graph.
+ * Selecting it alone opens Changes; a range containing it still compares the
+ * selected revision with the working tree.
  */
 export const WORKING_TREE_COMMIT_HASH = "__giteye-working-tree__";
 

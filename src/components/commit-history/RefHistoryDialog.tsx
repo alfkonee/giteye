@@ -10,7 +10,7 @@ import { ErrorCallout } from "../common/ErrorCallout";
 import { buildHistoryRows } from "./history-rows";
 import { CommitGraph } from "./CommitListItem";
 import { buildDisplayRefs, RefPill } from "./commit-refs";
-import { COMMIT_ROW_HEIGHT } from "./commit-graph";
+import { historyRowHeight, useCompactDensity } from "../../lib/density";
 
 const PAGE_SIZE = 100;
 
@@ -32,6 +32,7 @@ export function RefHistoryDialog({
  onJumpToHash: (hash: string) => void;
  onClose: () => void;
 }) {
+ const rowHeight = historyRowHeight(useCompactDensity());
  const [limit, setLimit] = useState(PAGE_SIZE);
  const dialog = useRef<HTMLElement>(null);
  const onCloseRef = useRef(onClose);
@@ -161,7 +162,7 @@ export function RefHistoryDialog({
           type="button"
           role="row"
           className="grid w-full items-center gap-1.5 rounded-md px-2 text-left hover:bg-[var(--color-bg-secondary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-accent)]"
-          style={{ gridTemplateColumns, height: `${COMMIT_ROW_HEIGHT}px` }}
+          style={{ gridTemplateColumns, height: `${rowHeight}px` }}
           title={`Locate ${row.commit.shortHash} in the history graph`}
           onClick={() => {
            onClose();

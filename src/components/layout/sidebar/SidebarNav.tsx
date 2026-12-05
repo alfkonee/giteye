@@ -10,26 +10,18 @@ export function SidebarSection({
 }: {
   title: string;
   count?: number;
-  expanded?: boolean;
-  onToggle?: () => void;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
-  const content = (
-    <>
-      {onToggle ? (expanded ? <ChevronDown className="mr-1 h-3 w-3" /> : <ChevronRight className="mr-1 h-3 w-3" />) : null}
-      <span className="truncate">{title}</span>
-      {count !== undefined && count > 0 ? (
-        <span className="ml-auto tabular-nums text-[10px] text-[var(--color-text-subtle)]">{count}</span>
-      ) : null}
-    </>
-  );
+  const Chevron = expanded ? ChevronDown : ChevronRight;
   return (
-    onToggle ? (
-      <button type="button" aria-expanded={expanded} onClick={onToggle} className="giteye-section-label flex min-h-8 w-full items-center px-3 pb-1 pt-3 text-left hover:text-[var(--color-text-primary)]">
-        {content}
-      </button>
-    ) : (
-      <div className="giteye-section-label flex items-center px-3 pb-1 pt-3">{content}</div>
-    )
+    <button type="button" aria-expanded={expanded} onClick={onToggle} className="giteye-repository-section mt-2 flex h-7 w-full shrink-0 items-center gap-1 rounded-md px-2 text-left text-[11px] font-medium text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)] focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]">
+      <span className="truncate">{title}</span>
+      <Chevron aria-hidden="true" className="h-3 w-3 shrink-0" />
+      {count !== undefined && count > 0 ? (
+        <span className="ml-auto tabular-nums text-[10px] text-[var(--menu-muted)]">{count}</span>
+      ) : null}
+    </button>
   );
 }
 
@@ -72,30 +64,20 @@ export function SidebarNavItem({
       onDoubleClick={onDoubleClick}
       title={title}
       onContextMenu={onContextMenu}
+      aria-current={active ? "page" : undefined}
       className={cn(
-        "giteye-row flex w-full items-center gap-2.5 rounded-md text-left text-[13px] transition-colors",
-        "mx-1.5 w-[calc(100%-0.75rem)]",
+        "giteye-repository-nav-item mx-2 flex h-8 w-[calc(100%-1rem)] items-center gap-2 rounded-md border text-left text-[12px] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]",
         indent ? "pl-6 pr-2" : "px-2",
         active
-          ? "giteye-nav-active"
-          : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]",
+          ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)] text-[var(--menu-text)]"
+          : "border-transparent text-[var(--menu-text)] hover:bg-[var(--menu-hover)]",
       )}
     >
-      {active ? (
-        <span className="text-[var(--color-accent)]">{icon}</span>
-      ) : (
-        <span
-          className={
-            tone === "warning"
-              ? "text-[var(--color-warning)]"
-              : "text-[var(--color-text-muted)]"
-          }
-        >
-          {icon}
-        </span>
-      )}
+      <span className={cn("shrink-0 [&_svg]:stroke-[1.5]", tone === "warning" ? "text-[var(--color-warning)]" : "text-[var(--menu-muted)]")}>
+        {icon}
+      </span>
       <span className="min-w-0 flex-1">
-        <span className={cn("block truncate", active && "font-semibold text-[var(--color-text-primary)]")}>
+        <span className={cn("block truncate", active && "font-medium")}>
           {label}
         </span>
       </span>
@@ -107,12 +89,7 @@ export function SidebarNavItem({
               <span
                 key={badge.key}
                 title={badge.title}
-                className={cn(
-                  "flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
-                  active
-                    ? "bg-[var(--color-info-bg)] text-[var(--color-accent)]"
-                    : "bg-[var(--color-bg-tertiary)] text-[var(--color-text-muted)]",
-                )}
+                className="flex items-center gap-0.5 text-[10px] tabular-nums text-[var(--menu-muted)]"
               >
                 {badge.icon}
                 {badge.value}
@@ -123,12 +100,7 @@ export function SidebarNavItem({
         count !== undefined &&
         count > 0 && (
           <span
-            className={cn(
-              "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
-              active
-                ? "bg-[var(--color-info-bg)] text-[var(--color-accent)]"
-                : "bg-[var(--color-bg-tertiary)] text-[var(--color-text-muted)]",
-            )}
+            className="text-[10px] tabular-nums text-[var(--menu-muted)]"
           >
             {count}
           </span>
@@ -140,7 +112,7 @@ export function SidebarNavItem({
 
 export function SidebarNote({ children }: { children: ReactNode }) {
   return (
-    <div className="px-7 py-1 text-[12px] italic text-[var(--color-text-muted)]">
+    <div className="px-7 py-1 text-[11px] text-[var(--menu-muted)]">
       {children}
     </div>
   );

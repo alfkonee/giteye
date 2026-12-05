@@ -2,9 +2,9 @@ import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import { ArrowRight, CircleDot, GitMerge, MoreHorizontal } from "lucide-react";
 import { GitRefContextMenu } from "./GitRefContextMenu";
 import { cn } from "../../lib/cn";
+import { historyRowHeight, useCompactDensity } from "../../lib/density";
 import { useHistoryNavigation } from "./history-navigation";
 import {
- COMMIT_ROW_HEIGHT,
  laneX,
  operationGraphLanes,
  operationName,
@@ -53,6 +53,7 @@ export function WorkingTreeRow({
  mergeBaseHash = null,
  onSelect,
 }: WorkingTreeRowProps) {
+ const rowHeight = historyRowHeight(useCompactDensity());
  const total = stagedCount + unstagedCount;
  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
  const navigation = useHistoryNavigation();
@@ -72,7 +73,7 @@ export function WorkingTreeRow({
    setMenu({ x: bounds.left + 24, y: bounds.bottom });
   }
  };
- const centerY = COMMIT_ROW_HEIGHT / 2;
+ const centerY = rowHeight / 2;
  const x = laneX(headLane);
 
  return (
@@ -93,22 +94,22 @@ export function WorkingTreeRow({
    )}
    style={{
     gridTemplateColumns: `${graphWidth}px 58px minmax(0,1fr) 104px 62px 26px`,
-    height: `${COMMIT_ROW_HEIGHT}px`,
+    height: `${rowHeight}px`,
    }}
   >
    <span className="relative h-full overflow-hidden" aria-hidden="true">
     <svg
      className="h-full"
      width={graphWidth}
-     height={COMMIT_ROW_HEIGHT}
-     viewBox={`0 0 ${graphWidth} ${COMMIT_ROW_HEIGHT}`}
+     height={rowHeight}
+     viewBox={`0 0 ${graphWidth} ${rowHeight}`}
     >
      {connectToHistory ? (
       <line
        x1={x}
        y1={centerY}
        x2={x}
-       y2={COMMIT_ROW_HEIGHT}
+       y2={rowHeight}
        stroke={headColor}
        strokeWidth="1.6"
        strokeDasharray="2 2"
@@ -235,12 +236,13 @@ export function ActiveOperationRow({
  graphWidth: number;
  onOpen: () => void;
 }) {
+ const rowHeight = historyRowHeight(useCompactDensity());
  const lanes = operationGraphLanes(operation, graphRows);
  const sourceX = laneX(lanes.sourceLane);
  const targetX = laneX(lanes.targetLane);
- const diagramHeight = COMMIT_ROW_HEIGHT * 2;
- const sourceY = COMMIT_ROW_HEIGHT / 2;
- const targetY = COMMIT_ROW_HEIGHT * 1.5;
+ const diagramHeight = rowHeight * 2;
+ const sourceY = rowHeight / 2;
+ const targetY = rowHeight * 1.5;
  const name = operationName(operation.operation);
  const status = operationStatus(operation);
  const direction = operation.operation === "rebase" ? "onto" : "into";
@@ -284,7 +286,8 @@ export function ActiveOperationRow({
     aria-hidden="true"
    >
     <svg
-     className="h-14 w-full"
+     className="w-full"
+     style={{ height: diagramHeight }}
      width={graphWidth}
      height={diagramHeight}
      viewBox={`0 0 ${graphWidth} ${diagramHeight}`}

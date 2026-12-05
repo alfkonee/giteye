@@ -950,6 +950,7 @@ export type GlobalViewType = "repo-hub" | "settings";
 
 export type RepositoryViewType =
   | "workspace"
+  | "changes"
   | "branches"
   | "remotes"
   | "stashes"

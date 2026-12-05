@@ -274,7 +274,7 @@ export function UnifiedDiffFallback({
       </div>
 
       <div className="flex-1 overflow-auto p-3">
-        <div className="min-w-max overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] font-mono text-[12px] leading-5 shadow-inner">
+        <div className="giteye-diff-fallback min-w-max overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] font-mono text-[12px] leading-5 shadow-inner">
           {lines.map((line, i) => {
             const isFocusedFileHeader = diffHeaderMatchesFile(line.content, focusedFilePath);
             const selectableLine = line.side === "LEFT" ? line.oldLineNumber : line.lineNumber;

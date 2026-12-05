@@ -3,7 +3,8 @@ import { Archive, MoreHorizontal } from "lucide-react";
 import type { StashEntry } from "../../types/git";
 import { cn } from "../../lib/cn";
 import { formatRelativeTime, truncateHash } from "../../lib/format";
-import { COMMIT_ROW_HEIGHT, laneX } from "./commit-graph";
+import { historyRowHeight, useCompactDensity } from "../../lib/density";
+import { laneX } from "./commit-graph";
 import type { StashGraphRow } from "./history-rows";
 import { GitRefContextMenu } from "./GitRefContextMenu";
 
@@ -29,6 +30,7 @@ export function StashRow({
   onSelect,
   onLocateBase,
 }: StashRowProps) {
+  const rowHeight = historyRowHeight(useCompactDensity());
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const openMenu = (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
@@ -48,7 +50,7 @@ export function StashRow({
   };
   const style: CSSProperties = {
     gridTemplateColumns: `${graphWidth}px 58px minmax(0,1fr) 104px 62px 26px`,
-    height: `${COMMIT_ROW_HEIGHT}px`,
+    height: `${rowHeight}px`,
   };
   const dimmed = focusSet ? !focusSet.has(stash.baseCommitHash) : false;
 
@@ -130,23 +132,24 @@ function StashGraph({ graph, width, selected, focusSet, dimmed }: {
   focusSet: ReadonlySet<string> | null;
   dimmed: boolean;
 }) {
-  const middle = COMMIT_ROW_HEIGHT / 2;
+  const rowHeight = historyRowHeight(useCompactDensity());
+  const middle = rowHeight / 2;
   return (
     <span className="relative h-full overflow-hidden" aria-hidden="true">
-      <svg width={width} height={COMMIT_ROW_HEIGHT} viewBox={`0 0 ${width} ${COMMIT_ROW_HEIGHT}`}>
+      <svg width={width} height={rowHeight} viewBox={`0 0 ${width} ${rowHeight}`}>
         {graph ? (
           <>
             {graph.passthrough.map(({ lane, color, sourceHashes }, index) => (
-              <line key={`pass-${index}-${lane}`} x1={laneX(lane)} y1="0" x2={laneX(lane)} y2={COMMIT_ROW_HEIGHT} stroke={color} strokeWidth="1.6" opacity={!focusSet || sourceHashes.some((hash) => focusSet.has(hash)) ? 0.9 : 0.16} />
+              <line key={`pass-${index}-${lane}`} x1={laneX(lane)} y1="0" x2={laneX(lane)} y2={rowHeight} stroke={color} strokeWidth="1.6" opacity={!focusSet || sourceHashes.some((hash) => focusSet.has(hash)) ? 0.9 : 0.16} />
             ))}
             {graph.earlierStashLanes.map(({ lane, color }) => (
               <path key={`stash-${lane}`} d={graph.lastBeforeBase
-                ? `M ${laneX(lane)} 0 C ${laneX(lane)} ${middle}, ${laneX(graph.baseLane)} ${middle}, ${laneX(graph.baseLane)} ${COMMIT_ROW_HEIGHT}`
-                : `M ${laneX(lane)} 0 L ${laneX(lane)} ${COMMIT_ROW_HEIGHT}`}
+                ? `M ${laneX(lane)} 0 C ${laneX(lane)} ${middle}, ${laneX(graph.baseLane)} ${middle}, ${laneX(graph.baseLane)} ${rowHeight}`
+                : `M ${laneX(lane)} 0 L ${laneX(lane)} ${rowHeight}`}
                 fill="none" stroke={color} strokeWidth="1.6" strokeDasharray="3 2" opacity={dimmed ? 0.16 : 1} />
             ))}
             <path
-              d={`M ${laneX(graph.stashLane)} ${middle} C ${laneX(graph.stashLane)} ${middle + 5}, ${laneX(graph.lastBeforeBase ? graph.baseLane : graph.stashLane)} ${COMMIT_ROW_HEIGHT - 5}, ${laneX(graph.lastBeforeBase ? graph.baseLane : graph.stashLane)} ${COMMIT_ROW_HEIGHT}`}
+              d={`M ${laneX(graph.stashLane)} ${middle} C ${laneX(graph.stashLane)} ${middle + 5}, ${laneX(graph.lastBeforeBase ? graph.baseLane : graph.stashLane)} ${rowHeight - 5}, ${laneX(graph.lastBeforeBase ? graph.baseLane : graph.stashLane)} ${rowHeight}`}
               fill="none"
               stroke={graph.color}
               strokeWidth="1.6"

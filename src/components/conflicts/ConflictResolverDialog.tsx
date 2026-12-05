@@ -141,12 +141,12 @@ function ResolverContents({
     () =>
       review
         ? resultPatch(
-            selectedPath ?? "result",
-            review === "external"
-              ? (file?.external?.result ?? "")
-              : (content?.result ?? ""),
-            text,
-          )
+          selectedPath ?? "result",
+          review === "external"
+            ? (file?.external?.result ?? "")
+            : (content?.result ?? ""),
+          text,
+        )
         : "",
     [selectedPath, review, file?.external?.result, content?.result, text],
   );
@@ -259,7 +259,7 @@ function ResolverContents({
           after?.files[path]?.version === version &&
           after?.snapshot.current?.hash === before?.snapshot.current?.hash &&
           after?.snapshot.rebase.currentStep ===
-            before?.snapshot.rebase.currentStep
+          before?.snapshot.rebase.currentStep
         )
           useConflictStore.getState().receive(repoPath, value);
       }),
@@ -328,10 +328,10 @@ function ResolverContents({
         ? { kind: "delete" }
         : stage.content !== null && file.content.kind === "text"
           ? {
-              kind: "text",
-              content: stage.content,
-              mode: stage.mode === "100755" ? "100755" : "100644",
-            }
+            kind: "text",
+            content: stage.content,
+            mode: stage.mode === "100755" ? "100755" : "100644",
+          }
           : { kind: "side", side },
     );
   };
@@ -710,7 +710,7 @@ function ResolverContents({
               </div>
               <nav
                 aria-label="Conflict files"
-                className="max-h-44 space-y-3 overflow-auto p-2 md:max-h-none"
+                className="giteye-secondary-nav max-h-44 space-y-3 overflow-auto p-2 md:max-h-none"
               >
                 <div>
                   <h3 className="px-2 py-1 text-xs font-semibold">
@@ -1033,9 +1033,9 @@ function ResolverContents({
                             change(
                               content.resultExists
                                 ? {
-                                    kind: "text",
-                                    content: content.result ?? "",
-                                  }
+                                  kind: "text",
+                                  content: content.result ?? "",
+                                }
                                 : { kind: "delete" },
                             )
                           }
@@ -1050,9 +1050,9 @@ function ResolverContents({
                             change(
                               file.initial.resultExists
                                 ? {
-                                    kind: "text",
-                                    content: file.initial.result ?? "",
-                                  }
+                                  kind: "text",
+                                  content: file.initial.result ?? "",
+                                }
                                 : { kind: "delete" },
                             )
                           }

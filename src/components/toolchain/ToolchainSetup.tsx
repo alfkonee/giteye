@@ -109,7 +109,7 @@ function ToolchainSetup({ status, onboarding = false, onDeferLfs }: { status: To
   };
 
   return (
-    <div className={onboarding ? "mx-auto w-full max-w-4xl" : "p-4"}>
+    <div className={onboarding ? "giteye-setup mx-auto w-full max-w-4xl" : "giteye-setup p-4"}>
       {onboarding ? (
         <div className="mb-8 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--color-accent)]/30 bg-[var(--color-accent)]/10 text-[var(--color-accent)]"><GitBranch className="h-7 w-7" /></div>
@@ -164,7 +164,7 @@ function ToolCard({ icon, title, ready, detail, children }: { icon: React.ReactN
 function ToolchainShell({ children }: { children: React.ReactNode }) {
   return (
     <AppChrome title="GitEye · Setup">
-      <main className="flex h-full flex-col overflow-y-auto bg-[radial-gradient(circle_at_top,var(--color-bg-surface),var(--color-bg-primary)_55%)] px-5 py-10 text-[var(--color-text-primary)]"><div className="my-auto w-full shrink-0">{children}</div></main>
+      <main className="giteye-setup-main flex h-full flex-col overflow-y-auto bg-[radial-gradient(circle_at_top,var(--color-bg-surface),var(--color-bg-primary)_55%)] px-5 py-10 text-[var(--color-text-primary)]"><div className="my-auto w-full shrink-0">{children}</div></main>
     </AppChrome>
   );
 }

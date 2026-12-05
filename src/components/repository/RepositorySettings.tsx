@@ -82,7 +82,7 @@ export function RepositorySettings() {
             <p className="mt-1 text-[12.5px] text-[var(--color-text-muted)]">Repository-level configuration and infrastructure settings.</p>
           </div>
         </div>
-        <nav className="mt-4 flex items-center gap-1" role="tablist" aria-label="Repository settings">
+        <nav className="giteye-secondary-nav mt-3 flex items-center gap-1 overflow-x-auto pb-2" role="tablist" aria-label="Repository settings">
           {tabs.map((item) => (
             <button
               key={item.id}

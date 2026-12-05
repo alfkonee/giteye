@@ -1,4 +1,10 @@
-import { useState } from "react";
+import {
+  finishCommitDraft,
+  getCommitDraft,
+  setCommitOperation,
+  updateCommitDraft,
+  useCommitDraftStore,
+} from "./commit-drafts";
 import { useAppStore } from "../../stores/app-store";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gitMutations, gitQueries } from "../../lib/git-data";
@@ -11,21 +17,59 @@ import { formatAppError } from "../../lib/app-error";
 
 export function CommitBox() {
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
-  const setSelectedFile = useAppStore((s) => s.setSelectedFile);
-  const [message, setMessage] = useState("");
-  const [signOff, setSignOff] = useState(false);
-  const [noVerify, setNoVerify] = useState(false);
-  const [allowEmpty, setAllowEmpty] = useState(false);
+  return activeRepoPath ? <RepositoryCommitBox key={activeRepoPath} repoPath={activeRepoPath} /> : null;
+}
+
+function RepositoryCommitBox({ repoPath: activeRepoPath }: { repoPath: string }) {
+  const draft = useCommitDraftStore((state) => state.drafts[activeRepoPath]) ?? getCommitDraft(activeRepoPath);
+  const operation = useCommitDraftStore((state) => state.operations[activeRepoPath]);
+  const { message, signOff, noVerify, allowEmpty } = draft;
+  const setMessage = (value: string) => updateCommitDraft(activeRepoPath, { message: value });
   const queryClient = useQueryClient();
-  const commitMutation = useMutation(gitMutations.commit(queryClient, activeRepoPath));
-  const amendMutation = useMutation(gitMutations.amendCommit(queryClient, activeRepoPath));
+  const commitOptions = gitMutations.commit(queryClient, activeRepoPath);
+  const amendOptions = gitMutations.amendCommit(queryClient, activeRepoPath);
+  const completeDraft = (submitted: typeof draft) => {
+    finishCommitDraft(activeRepoPath, submitted);
+    const store = useAppStore.getState();
+    if (store.activeRepoPath === activeRepoPath) store.setSelectedFile(null, false);
+  };
+  const commitMutation = useMutation({
+    ...commitOptions,
+    mutationFn: async (
+      { submittedDraft, ...request }: Parameters<NonNullable<typeof commitOptions.mutationFn>>[0] & { submittedDraft: typeof draft },
+      context,
+    ) => {
+      try {
+        const result = await commitOptions.mutationFn!(request, context);
+        completeDraft(submittedDraft);
+        return result;
+      } finally {
+        setCommitOperation(activeRepoPath, undefined);
+      }
+    },
+  });
+  const amendMutation = useMutation({
+    ...amendOptions,
+    mutationFn: async (
+      { submittedDraft, ...request }: Parameters<NonNullable<typeof amendOptions.mutationFn>>[0] & { submittedDraft: typeof draft },
+      context,
+    ) => {
+      try {
+        const result = await amendOptions.mutationFn!(request, context);
+        completeDraft(submittedDraft);
+        return result;
+      } finally {
+        setCommitOperation(activeRepoPath, undefined);
+      }
+    },
+  });
   const { data: repoInfo } = useQuery(gitQueries.repositoryInfo(activeRepoPath));
   const { data: snapshot } = useQuery(gitQueries.repositorySnapshot(activeRepoPath));
   const { data: aiConfig } = useQuery(gitQueries.aiConfig());
 
   const aiSuggestionMutation = useMutation({
     mutationFn: async () => {
-      if (!activeRepoPath) throw new Error("Open a repository before generating a commit message.");
+      const submitted = getCommitDraft(activeRepoPath);
       const stagedFiles = snapshot?.files.filter((f) => f.staged) ?? [];
       const diffs = await Promise.all(stagedFiles.map(async (file) => {
         const diff = await gitApi.getFileDiff(activeRepoPath, file.path, true);
@@ -35,16 +79,18 @@ export function CommitBox() {
           diffText: diff.diffText || `${file.status} ${file.path}${file.oldPath ? ` (from ${file.oldPath})` : ""}`,
         };
       }));
-      return gitApi.suggestCommitMessage(diffs);
-    },
-    onSuccess: (suggestion) => {
-      setMessage(suggestion);
+      const suggestion = await gitApi.suggestCommitMessage(diffs);
+      if (getCommitDraft(activeRepoPath) === submitted) {
+        updateCommitDraft(activeRepoPath, { message: suggestion });
+      }
+      return suggestion;
     },
   });
 
   const branchName = repoInfo?.currentBranch ?? "current branch";
   const subjectLength = message.split("\n", 1)[0]?.length ?? 0;
   const stagedCount = snapshot?.summary.stagedCount ?? 0;
+  const isBusy = Boolean(operation) || commitMutation.isPending || amendMutation.isPending;
   const commitBlocked = !message.trim() || (!allowEmpty && stagedCount === 0);
   const aiProviderLabel = aiConfig?.providers.find((provider) => provider.id === aiConfig.provider)?.label ?? "OpenAI";
   const aiStatus = `AI: ${aiProviderLabel} · ${aiConfig?.model ?? "gpt-4o-mini"}${aiConfig?.apiKeyConfigured === false ? " · key missing" : ""}`;
@@ -52,17 +98,16 @@ export function CommitBox() {
 
   const handleCommit = () => {
     const commitMessage = message.trim();
-    if (!commitMessage || (!allowEmpty && stagedCount === 0)) return;
-    commitMutation.mutate({ message: commitMessage, signOff, noVerify, allowEmpty }, {
-      onSuccess: () => {
-        setMessage("");
-        setSelectedFile(null, false);
-      },
-    });
+    if (
+      !commitMessage || (!allowEmpty && stagedCount === 0) || isBusy ||
+      useCommitDraftStore.getState().operations[activeRepoPath]
+    ) return;
+    setCommitOperation(activeRepoPath, "commit");
+    commitMutation.mutate({ message: commitMessage, signOff, noVerify, allowEmpty, submittedDraft: draft });
   };
 
   const handleAmend = async () => {
-    if (!repoInfo?.headCommit) return;
+    if (!repoInfo?.headCommit || isBusy) return;
     const messageDetail = message.trim()
       ? "the replacement message shown below"
       : "the existing HEAD message";
@@ -75,15 +120,13 @@ export function CommitBox() {
     ) {
       return;
     }
-    amendMutation.mutate(
-      { message: message.trim() || null, signOff, noVerify, allowEmpty },
-      {
-        onSuccess: () => {
-          setMessage("");
-          setSelectedFile(null, false);
-        },
-      },
-    );
+    if (
+      useAppStore.getState().activeRepoPath !== activeRepoPath ||
+      useCommitDraftStore.getState().operations[activeRepoPath] ||
+      getCommitDraft(activeRepoPath) !== draft
+    ) return;
+    setCommitOperation(activeRepoPath, "amend");
+    amendMutation.mutate({ message: message.trim() || null, signOff, noVerify, allowEmpty, submittedDraft: draft });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -93,9 +136,9 @@ export function CommitBox() {
     }
   };
 
-  const statusMessage = commitMutation.isPending
+  const statusMessage = operation === "commit" || commitMutation.isPending
     ? "Committing…"
-    : amendMutation.isPending
+    : operation === "amend" || amendMutation.isPending
       ? "Amending HEAD…"
       : aiSuggestionError
         ? `AI error: ${aiSuggestionError}`
@@ -142,7 +185,7 @@ export function CommitBox() {
             <input
               type="checkbox"
               checked={signOff}
-              onChange={(event) => setSignOff(event.target.checked)}
+              onChange={(event) => updateCommitDraft(activeRepoPath, { signOff: event.target.checked })}
               className="h-3 w-3 accent-[var(--color-accent)]"
             />
             <span>Sign-off <span className="text-[var(--color-text-subtle)]">(-s)</span></span>
@@ -151,7 +194,7 @@ export function CommitBox() {
             <input
               type="checkbox"
               checked={noVerify}
-              onChange={(event) => setNoVerify(event.target.checked)}
+              onChange={(event) => updateCommitDraft(activeRepoPath, { noVerify: event.target.checked })}
               className="h-3 w-3 accent-[var(--color-accent)]"
             />
             <span>Skip hooks <span className="text-[var(--color-text-subtle)]">(--no-verify)</span></span>
@@ -160,7 +203,7 @@ export function CommitBox() {
             <input
               type="checkbox"
               checked={allowEmpty}
-              onChange={(event) => setAllowEmpty(event.target.checked)}
+              onChange={(event) => updateCommitDraft(activeRepoPath, { allowEmpty: event.target.checked })}
               className="h-3 w-3 accent-[var(--color-accent)]"
             />
             <span>Allow empty <span className="text-[var(--color-text-subtle)]">(--allow-empty)</span></span>
@@ -186,7 +229,7 @@ export function CommitBox() {
             size="sm"
             icon={<Sparkles className="h-3.5 w-3.5" />}
             onClick={() => aiSuggestionMutation.mutate()}
-            disabled={stagedCount === 0 || aiSuggestionMutation.isPending || commitMutation.isPending || amendMutation.isPending}
+            disabled={stagedCount === 0 || aiSuggestionMutation.isPending || isBusy}
             title={stagedCount === 0 ? "Stage files first to generate a suggestion" : `Generate a commit message using ${aiProviderLabel}${aiConfig?.apiKeyConfigured ? "" : " (API key missing)"}`}
           >
             {aiSuggestionMutation.isPending ? "Thinking…" : "Suggest"}
@@ -195,7 +238,7 @@ export function CommitBox() {
             variant="danger"
             size="sm"
             onClick={handleAmend}
-            disabled={!repoInfo?.headCommit || commitMutation.isPending || amendMutation.isPending}
+            disabled={!repoInfo?.headCommit || isBusy}
             title={`Amend HEAD with ${stagedCount} staged file${stagedCount === 1 ? "" : "s"}. Leave the message blank to reuse the current HEAD message.`}
           >
             Amend HEAD
@@ -205,9 +248,9 @@ export function CommitBox() {
             size="sm"
             icon={<GitCommitHorizontal className="h-3.5 w-3.5" />}
             onClick={handleCommit}
-            disabled={commitBlocked || commitMutation.isPending || amendMutation.isPending}
+            disabled={commitBlocked || isBusy}
           >
-            Commit
+            Commit staged
           </Button>
         </div>
       </div>

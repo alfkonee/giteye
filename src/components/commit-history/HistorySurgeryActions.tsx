@@ -678,7 +678,7 @@ export function CommitActionContextMenu({
         {integrationRefs.length > 0 ? (
           <>
             <div className="giteye-context-separator" />
-            <div className="px-2.5 pb-0.5 pt-1 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[var(--color-text-muted)]">
+            <div className="px-2.5 pb-0.5 pt-1 text-[11px] font-medium text-[var(--menu-muted)]">
               Integrate refs on this commit
             </div>
             {integrationRefs.map((ref) => (
@@ -715,7 +715,7 @@ export function CommitActionContextMenu({
         {remoteEntries.length > 0 ? (
           <>
             <div className="giteye-context-separator" />
-            <div className="px-2.5 pb-0.5 pt-1 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[var(--color-text-muted)]">
+            <div className="px-2.5 pb-0.5 pt-1 text-[11px] font-medium text-[var(--menu-muted)]">
               Remote branches on this commit
             </div>
             {remoteEntries.map((entry) => {

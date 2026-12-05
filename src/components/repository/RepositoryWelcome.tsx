@@ -244,10 +244,10 @@ export function RepositoryWelcome() {
       leading={chrome.leading}
       trailing={chrome.trailing}
     >
-      <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]">
+      <div className="giteye-workspace-frame relative flex h-full min-h-0 w-full overflow-hidden">
         <AppSidebar />
 
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="giteye-workspace-paper flex min-w-0 flex-1 flex-col">
           <div ref={hubScrollerRef} className="min-h-0 flex-1 overflow-y-auto">
             {globalView === "settings" ? (
               <SettingsPlaceholder />
@@ -255,7 +255,7 @@ export function RepositoryWelcome() {
               <div className="mx-auto flex max-w-[1160px] flex-col gap-6 px-6 py-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em] text-[var(--color-text-primary)]">
+                    <h1 className="text-lg font-semibold leading-tight tracking-[-0.02em] text-[var(--color-text-primary)]">
                       Repository Hub
                     </h1>
                     <p className="mt-1 text-[12.5px] text-[var(--color-text-muted)]">

@@ -145,12 +145,13 @@ export function ArchaeologyView() {
       </header>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <nav className="w-64 shrink-0 overflow-y-auto border-r border-[var(--color-border)] bg-[var(--color-bg-secondary)]/60 p-3">
+        <nav aria-label="Search tools" className="giteye-secondary-nav w-64 shrink-0 overflow-y-auto border-r border-[var(--menu-line)] bg-[var(--menu-surface)] p-2">
           <div className="space-y-1">
             {tools.map((item) => (
               <button
                 key={item.id}
                 type="button"
+                aria-current={tool === item.id ? "page" : undefined}
                 onClick={() => setTool(item.id)}
                 className={cn(
                   "w-full rounded-lg border px-3 py-2 text-left transition-colors",

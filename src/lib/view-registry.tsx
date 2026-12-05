@@ -8,7 +8,8 @@ import {
   GitFork,
   HardDrive,
   Layers,
-  LayoutPanelLeft,
+  History,
+  Files,
   PlugZap,
   Search,
   Settings2,
@@ -63,11 +64,19 @@ export const viewGroups: ViewGroupDefinition[] = [
 export const viewDefinitions: ViewDefinition[] = [
   {
     id: "workspace",
-    label: "Workspace",
-    description:
-      "Stage, commit, browse history, merge, rebase, and resolve conflicts in one pane",
+    label: "History",
+    description: "Browse the commit graph, inspect refs, and compare revisions",
     group: "core",
-    icon: LayoutPanelLeft,
+    icon: History,
+    render: () => <GitWorkspace />,
+    detailPane: true,
+  },
+  {
+    id: "changes",
+    label: "Changes",
+    description: "Review, stage, and commit working tree changes",
+    group: "core",
+    icon: Files,
     render: () => <GitWorkspace />,
     detailPane: true,
   },

@@ -14,9 +14,8 @@ import { EmptyState } from "../common/EmptyState";
 import { FileTree } from "../common/FileTree";
 import { ErrorCallout } from "../common/ErrorCallout";
 import { ArrowLeft, FolderOpen, GitBranch, Loader2 } from "lucide-react";
-import { WorkingCommitDetails } from "../working-tree/WorkingCommitDetails";
 import { appDialog } from "../common/AppDialogProvider";
-import { WORKING_TREE_COMMIT_HASH, isWorkingTreeSelection } from "../../lib/working-tree-node";
+import { isWorkingTreeSelection } from "../../lib/working-tree-node";
 
 export function PanelLayout() {
   const activeView = useAppStore((s) => s.activeView);
@@ -29,13 +28,12 @@ export function PanelLayout() {
   const selectedCommitFilePath = useAppStore((s) => s.selectedCommitFilePath);
   const selectedGitRef = useAppStore((s) => s.selectedGitRef);
   const setActiveRepoPath = useAppStore((s) => s.setActiveRepoPath);
-  const setSelectedCommitHash = useAppStore((s) => s.setSelectedCommitHash);
   const queryClient = useQueryClient();
   const isNarrowLayout = useMediaQuery("(max-width: 820px)");
   const activeViewDefinition = getViewDefinition(activeView);
   const layoutRef = useRef<HTMLDivElement>(null);
   const [layoutWidth, setLayoutWidth] = useState(0);
-  const rememberedSizes = useRef({ horizontal: 40, vertical: 40 });
+  const rememberedSizes = useRef({ horizontal: 40, vertical: 40, changes: 65 });
   useLayoutEffect(() => {
     const element = layoutRef.current;
     if (!element) return;
@@ -48,12 +46,44 @@ export function PanelLayout() {
   const stacked = isNarrowLayout || (layoutWidth > 0 && layoutWidth < 640);
   const direction = stacked ? "vertical" : "horizontal";
   const detailMinSize = stacked ? 20 : layoutWidth > 1 ? 320 / (layoutWidth - 1) * 100 : 20;
+  const isChanges = activeView === "changes";
+  const isHistory = activeView === "workspace";
+  const isWorkspaceView = isChanges || isHistory;
+  const narrowWorkspace = stacked && isWorkspaceView;
+  const sizeKey = isChanges && !stacked ? "changes" : direction;
+  const mainRef = useRef<HTMLDivElement>(null);
+  const backButtonRef = useRef<HTMLButtonElement>(null);
+  const inspectionTrigger = useRef<HTMLElement | null>(null);
+  const restoreInspectionFocus = useRef(false);
+  const [detailDismissed, setDetailDismissed] = useState(false);
+
+
+  useEffect(() => {
+    const element = layoutRef.current;
+    if (!element) return;
+    const inspect = (event: Event) => {
+      if (!(event.target instanceof HTMLElement) || !mainRef.current?.contains(event.target)) return;
+      inspectionTrigger.current = event.target.closest<HTMLElement>("button, [tabindex]") ?? event.target;
+      setDetailDismissed(false);
+    };
+    element.addEventListener("giteye:inspect-selection", inspect);
+    return () => element.removeEventListener("giteye:inspect-selection", inspect);
+  }, []);
+
+  useEffect(() => {
+    setDetailDismissed(false);
+  }, [activeRepoPath, activeView, selectedFilePath, selectedFileStaged, selectedCommitHash, selectedCommitRange, selectedGitRef]);
+
+  const dismissDetail = useCallback(() => {
+    restoreInspectionFocus.current = true;
+    setDetailDismissed(true);
+  }, []);
 
   const { data: fileDiff, isLoading: diffLoading, error: diffError } = useQuery(
-    gitQueries.fileDiff(activeRepoPath, selectedFilePath, selectedFileStaged)
+    gitQueries.fileDiff(activeRepoPath, isHistory ? null : selectedFilePath, selectedFileStaged)
   );
   const { data: submodules } = useQuery(
-    gitQueries.submodules(activeRepoPath, activeView === "workspace" && Boolean(activeRepoPath))
+    gitQueries.submodules(activeRepoPath, activeViewDefinition.detailPane && Boolean(activeRepoPath))
   );
   const selectedSubmodule = submodules?.find((submodule) => submodule.path === selectedFilePath) ?? null;
   const openSubmodule = useMutation(gitMutations.openSubmodule(activeRepoPath));
@@ -111,39 +141,28 @@ export function PanelLayout() {
   const mainContent = activeViewDefinition.render();
 
   const renderDetailPane = useCallback(() => {
-    if (selectedGitRef) {
+    if (!isChanges && selectedGitRef) {
       return <GitRefDetails selection={selectedGitRef} />;
     }
 
-    if (isWorkingTreeSelection(selectedCommitHash)) {
-      return <WorkingCommitDetails />;
-    }
-
-    if (selectedCommitRange.length === 2) {
+    if (!isChanges && selectedCommitRange.length === 2) {
       return <CommitRangeDiffWrapper />;
     }
 
-    if (selectedCommitHash && selectedCommitFilePath) {
+    if (!isChanges && selectedCommitHash && !isWorkingTreeSelection(selectedCommitHash) && selectedCommitFilePath) {
       return <CommitDiffWrapper />;
     }
 
-    if (selectedCommitHash) {
+    if (!isChanges && selectedCommitHash && !isWorkingTreeSelection(selectedCommitHash)) {
       return <CommitDetailsWrapper />;
     }
+
+    if (isHistory) return null;
 
     if (selectedFilePath && fileDiff) {
       return (
         <div className="flex h-full min-h-0 flex-col">
           <div className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-2.5 py-1">
-            <button
-              type="button"
-              onClick={() => setSelectedCommitHash(WORKING_TREE_COMMIT_HASH)}
-              className="giteye-btn giteye-btn-ghost giteye-btn-sm gap-1"
-              title="Back to the commit pane (staged/unstaged lists and commit form)"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to commit
-            </button>
             <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--color-text-muted)]">
               {fileDiff.filePath}
             </span>
@@ -243,24 +262,58 @@ export function PanelLayout() {
 
     return selectedFilePath ? (
       <ErrorCallout message={diffError ? formatAppError(diffError) : "Unable to load the selected file."} />
-    ) : null;
-  }, [selectedGitRef, selectedFilePath, selectedCommitHash, selectedCommitRange, selectedCommitFilePath, fileDiff, diffLoading, diffError, diffMode, selectedFileStaged, selectedSubmodule, openSubmodule, openRepository, isStageHunkPending, isUnstageHunkPending, isDiscardHunkPending, handleStageHunk, handleUnstageHunk, handleDiscardHunk, setSelectedCommitHash, fileDetailMode, blameLines, blameLoading, blameError, historyEntries, historyLoading, historyError]);
+    ) : (
+      <EmptyState
+        icon={<FolderOpen className="h-8 w-8" />}
+        title="Select a changed file"
+        description="Choose an unstaged or staged file to review its diff and stage, unstage or discard individual hunks."
+      />
+    );
+  }, [isChanges, isHistory, selectedGitRef, selectedFilePath, selectedCommitHash, selectedCommitRange, selectedCommitFilePath, fileDiff, diffLoading, diffError, diffMode, selectedFileStaged, selectedSubmodule, openSubmodule, openRepository, isStageHunkPending, isUnstageHunkPending, isDiscardHunkPending, handleStageHunk, handleUnstageHunk, handleDiscardHunk, fileDetailMode, blameLines, blameLoading, blameError, historyEntries, historyLoading, historyError]);
 
+  const hasSelection = isChanges
+    ? Boolean(selectedFilePath)
+    : isHistory
+      ? Boolean(selectedGitRef || (selectedCommitHash && !isWorkingTreeSelection(selectedCommitHash)) || selectedCommitRange.length === 2)
+      : Boolean(selectedGitRef || selectedCommitHash || selectedCommitRange.length > 0 || selectedFilePath);
   const showDetailPane = Boolean(
     activeRepoPath && activeViewDefinition.detailPane &&
-    (selectedGitRef || selectedCommitHash || selectedCommitRange.length > 0 || selectedFilePath),
+    (isChanges && !narrowWorkspace || hasSelection),
   );
+  const showNarrowDetail = narrowWorkspace && showDetailPane && !detailDismissed;
+  const showSplitDetail = showDetailPane && !narrowWorkspace;
+
+  useLayoutEffect(() => {
+    if (showNarrowDetail) {
+      backButtonRef.current?.focus({ preventScroll: true });
+    } else if (restoreInspectionFocus.current) {
+      restoreInspectionFocus.current = false;
+      const trigger = inspectionTrigger.current;
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      else mainRef.current?.focus({ preventScroll: true });
+    }
+  }, [showNarrowDetail]);
   // v4 registers conditional panels after rendering; supply a matching default
   // layout rather than applying an imperative split to the previous panel set.
-  const desiredDetailSize = Math.min(70, Math.max(detailMinSize, rememberedSizes.current[direction]));
-  const defaultLayout: Record<string, number> = showDetailPane
+  const desiredDetailSize = Math.min(70, Math.max(detailMinSize, rememberedSizes.current[sizeKey]));
+  const defaultLayout: Record<string, number> = showSplitDetail
     ? { "repository-main": 100 - desiredDetailSize, "repository-details": desiredDetailSize }
     : { "repository-main": 100 };
 
   return (
-    <div ref={layoutRef} className="h-full min-w-0 overflow-hidden bg-[var(--color-bg-primary)]">
+    <div
+      ref={layoutRef}
+      className="relative h-full min-w-0 overflow-hidden bg-[var(--color-bg-primary)]"
+      onKeyDown={(event) => {
+        if (showNarrowDetail && event.key === "Escape" && !event.defaultPrevented) {
+          event.preventDefault();
+          event.stopPropagation();
+          dismissDetail();
+        }
+      }}
+    >
       <Group
-        key={direction}
+        key={sizeKey}
         defaultLayout={defaultLayout}
         orientation={direction}
         className="h-full"
@@ -268,15 +321,21 @@ export function PanelLayout() {
           // Ignore initialization/constraint updates and the main-only layout.
           // Each orientation keeps its own user-selected split.
           const detailSize = layout["repository-details"];
-          if (showDetailPane && isUserInteraction && detailSize !== undefined) {
-            rememberedSizes.current[direction] = Math.min(70, Math.max(detailMinSize, detailSize));
+          if (showSplitDetail && isUserInteraction && detailSize !== undefined) {
+            rememberedSizes.current[sizeKey] = Math.min(70, Math.max(detailMinSize, detailSize));
           }
         }}
       >
-        <Panel id="repository-main" defaultSize={showDetailPane ? `${100 - desiredDetailSize}%` : "100%"} minSize="30%">
-          <div className="h-full overflow-hidden">{mainContent}</div>
+        <Panel id="repository-main" defaultSize={showSplitDetail ? `${100 - desiredDetailSize}%` : "100%"} minSize="30%">
+          <div
+            ref={mainRef}
+            tabIndex={-1}
+            inert={showNarrowDetail}
+            aria-hidden={showNarrowDetail || undefined}
+            className={`h-full overflow-hidden ${showNarrowDetail ? "invisible" : ""}`}
+          >{mainContent}</div>
         </Panel>
-        {showDetailPane ? (
+        {showSplitDetail ? (
           <>
             <Separator
               id="repository-details-resize"
@@ -300,6 +359,17 @@ export function PanelLayout() {
           </>
         ) : null}
       </Group>
+      {showNarrowDetail ? (
+        <section aria-label={isChanges ? "File detail" : "History detail"} className="absolute inset-0 z-10 flex min-h-0 flex-col bg-[var(--color-bg-primary)]">
+          <div className="shrink-0 border-b border-[var(--color-border)] px-3 py-2">
+            <button ref={backButtonRef} type="button" onClick={dismissDetail} className="giteye-btn giteye-btn-ghost giteye-btn-sm gap-1">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {isChanges ? "Back to files" : "Back to History"}
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto">{renderDetailPane()}</div>
+        </section>
+      ) : null}
     </div>
   );
 }
