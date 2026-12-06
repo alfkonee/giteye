@@ -59,6 +59,7 @@ function splitRemoteBranch(branch: Branch) {
 export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const openCommitComposer = useAppStore((s) => s.openCommitComposer);
   const setPendingAdvancedBranchName = useAppStore(
     (s) => s.setPendingAdvancedBranchName,
   );
@@ -342,7 +343,7 @@ export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
           title="Open commit composer for staged changes"
           effect="local"
           disabled={!activeRepoPath}
-          onClick={() => setActiveView("changes")}
+          onClick={openCommitComposer}
         />
         <ToolbarButton
           icon={<Archive className="h-4 w-4" />}

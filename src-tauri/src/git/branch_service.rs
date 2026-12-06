@@ -848,7 +848,13 @@ mod tests {
             &["update-ref", "refs/remotes/origin/nested/HEAD", "HEAD"],
         );
         git(repo, &["branch", "--set-upstream-to=origin/main", "main"]);
-        git(repo, &["branch", "--no-track", "untracked|branch"]);
+        // Loose refs are filenames; Windows cannot create one containing a pipe.
+        let untracked_name = if cfg!(windows) {
+            "untracked-branch"
+        } else {
+            "untracked|branch"
+        };
+        git(repo, &["branch", "--no-track", untracked_name]);
 
         let branches = list_branches(repo).expect("list branches");
         assert!(!branches
@@ -872,7 +878,7 @@ mod tests {
         );
         let untracked = branches
             .iter()
-            .find(|branch| branch.short_name == "untracked|branch")
+            .find(|branch| branch.short_name == untracked_name)
             .expect("untracked branch");
         assert_eq!(
             (

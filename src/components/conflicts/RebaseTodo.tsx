@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { gitApi } from "../../lib/tauri-api";
 import { gitQueries, invalidateGitState } from "../../lib/git-data";
@@ -138,6 +138,8 @@ function TodoRow({
   canMoveDown,
   onActionChange,
   onMove,
+  onEditExec,
+  onRemove,
 }: {
   item: RebaseTodoItem;
   index: number;
@@ -146,8 +148,12 @@ function TodoRow({
   canMoveDown?: boolean;
   onActionChange?: (action: string) => void;
   onMove?: (direction: -1 | 1) => void;
+  onEditExec?: () => void;
+  onRemove?: () => void;
 }) {
   const canChangeAction = !item.completed && REBASE_COMMIT_ACTION.test(item.action);
+  const isExec = /^(exec|x)$/.test(item.action);
+  const canRemove = !item.completed && /^(exec|x|break|b)$/.test(item.action);
   const actions = REBASE_ACTIONS.includes(item.action)
     ? REBASE_ACTIONS
     : [item.action, ...REBASE_ACTIONS];
@@ -183,6 +189,28 @@ function TodoRow({
           {shortHash(item.commit)}
         </span>
         <span className="flex shrink-0 gap-0.5">
+          {!item.completed && isExec && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              onClick={onEditExec}
+              aria-label={`Edit exec step ${index + 1}`}
+            >
+              Edit
+            </Button>
+          )}
+          {canRemove && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              onClick={onRemove}
+              aria-label={`Remove ${isExec ? "exec" : "break"} step ${index + 1}`}
+            >
+              Remove
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -276,33 +304,46 @@ export function RebaseTodo({
         .getState()
         .updateSession(repoPath, (current) => ({ ...current, pending: false })),
   });
+  const blocked = useRef(false);
+  blocked.current = disabled || Boolean(session?.pending) || update.isPending;
   if (!session || !draft || !session.snapshot.rebase.inProgress) return null;
   const done = session.snapshot.rebase.done;
   const dirty = !todoEqual(draft, session.todoSaved);
-  const pending = disabled || update.isPending;
+  const pending = blocked.current;
   const setDraft = (items: RebaseTodoItem[]) =>
-    useConflictStore
-      .getState()
-      .updateSession(repoPath, (current) => ({ ...current, todoDraft: items }));
+    useConflictStore.getState().updateSession(repoPath, (current) => {
+      if (blocked.current || current.pending) return current;
+      if (
+        current.operationId !== session.operationId ||
+        !todoEqual(current.todoDraft, draft) ||
+        current.todoDraft.some((item, index) => item.raw !== draft[index].raw) ||
+        !todoEqual(current.snapshot.rebase.todo, session.snapshot.rebase.todo) ||
+        current.snapshot.rebase.todo.some(
+          (item, index) => item.raw !== session.snapshot.rebase.todo[index].raw,
+        )
+      ) {
+        setError("The rebase plan changed. Reopen the step editor and try again.");
+        return current;
+      }
+      return { ...current, todoDraft: items };
+    });
   const addDirective = (action: "exec" | "break", message = "") => {
-    useConflictStore.getState().updateSession(repoPath, (current) =>
-      current.operationId !== session.operationId || current.pending
-        ? current
-        : {
-            ...current,
-            todoDraft: [
-              ...current.todoDraft,
-              { action, commit: "", message, raw: "", completed: false },
-            ],
-          },
-    );
+    if (pending) return;
+    setDraft([
+      ...draft,
+      { action, commit: "", message, raw: "", completed: false },
+    ]);
   };
-  const addExec = async () => {
+  const editExec = async (index?: number) => {
+    if (pending) return;
+    const item = index === undefined ? undefined : draft[index];
+    if (index !== undefined && (!item || item.completed || !/^(exec|x)$/.test(item.action))) return;
     const input = await dialogs.prompt({
-      title: "Add exec step",
+      title: item ? "Edit exec step" : "Add exec step",
       message: "Git runs this shell command when you Continue the rebase after applying the plan.",
+      initialValue: item?.message,
       inputLabel: "Shell command",
-      confirmLabel: "Add to draft",
+      confirmLabel: item ? "Update draft" : "Add to draft",
       allowEmpty: false,
     });
     if (input === null) return;
@@ -311,7 +352,9 @@ export function RebaseTodo({
       return;
     }
     setError(null);
-    addDirective("exec", input.replace(/^[ \t]+/, ""));
+    const message = input.replace(/^[ \t]+/, "");
+    if (index === undefined) addDirective("exec", message);
+    else setDraft(updateTodoItem(draft, index, { message }));
   };
   const apply = async () => {
     if (pending || !dirty) return;
@@ -351,7 +394,7 @@ export function RebaseTodo({
         >
           Autosquash
         </Button>
-        <Button size="sm" variant="ghost" disabled={pending} onClick={() => void addExec()}>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => void editExec()}>
           Add exec
         </Button>
         <Button size="sm" variant="ghost" disabled={pending} onClick={() => addDirective("break")}>
@@ -405,6 +448,11 @@ export function RebaseTodo({
               onMove={(direction) =>
                 setDraft(moveTodoItem(draft, draftIndex, direction))
               }
+              onEditExec={() => void editExec(draftIndex)}
+              onRemove={() => {
+                if (draftIndex < 0 || item.completed || !/^(exec|x|break|b)$/.test(item.action)) return;
+                setDraft(draft.filter((_, index) => index !== draftIndex));
+              }}
             />
           );
         })}

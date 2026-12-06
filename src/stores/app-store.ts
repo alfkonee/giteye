@@ -108,6 +108,9 @@ export interface AppStore {
   activeView: ViewType;
   setActiveView: (view: ViewType) => void;
 
+  commitComposerRequested: boolean;
+  openCommitComposer: () => void;
+
   // Sidebar
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
@@ -134,6 +137,7 @@ type ActiveSessionState = Pick<
   | "route"
   | "activeView"
   | "selected"
+  | "commitComposerRequested"
   | "selectedBranchName"
   | "pendingAdvancedBranchName"
   | "selectedCommitHash"
@@ -163,6 +167,7 @@ function activeStateFromSession(
       repoPath: session.repoPath,
     },
     activeView: session.activeView,
+    commitComposerRequested: false,
     selected,
     selectedBranchName: selected.branchName,
     pendingAdvancedBranchName: null,
@@ -188,6 +193,7 @@ function emptyActiveState(): ActiveSessionState {
     activeRepoPath: null,
     route: { area: "global", view: "repo-hub" },
     activeView: DEFAULT_REPOSITORY_VIEW,
+    commitComposerRequested: false,
     selected,
     selectedBranchName: null,
     pendingAdvancedBranchName: null,
@@ -240,6 +246,7 @@ function syncActiveSession(
 function repositoryViewState(state: AppStore, view: ViewType) {
   return {
     activeView: view,
+    commitComposerRequested: false,
     route: state.activeRepoPath
       ? { area: "repository" as const, view, repoPath: state.activeRepoPath }
       : state.route,
@@ -260,7 +267,7 @@ function globalViewState(
   return { ...emptyActiveState(), route, activityPanelOpen: false };
 }
 
-export const useAppStore = create<AppStore>((set) => ({
+export const useAppStore = create<AppStore>((set, get) => ({
   ...emptyActiveState(),
   openRepoPaths: [],
   repoSessions: {},
@@ -590,6 +597,13 @@ export const useAppStore = create<AppStore>((set) => ({
         { selected },
       );
     }),
+
+  openCommitComposer: () => {
+    if (!get().activeRepoPath) return;
+    get().setSelectedFile(null, false);
+    get().setActiveView("changes");
+    set({ commitComposerRequested: true });
+  },
 
   setActiveView: (view) =>
     set((state) => {

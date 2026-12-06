@@ -915,6 +915,43 @@ mod tests {
     }
 
     #[test]
+    fn edits_exec_and_removes_directives_without_changing_other_instructions() {
+        let lines = [
+            "label onto",
+            "pick abc123 Keep subject",
+            "\tx\tprintf old",
+            "b",
+            "exec printf untouched",
+            "reset onto",
+            "merge -C def456 side # preserve merge",
+            "update-ref refs/heads/topic",
+        ];
+        let mut items: Vec<_> = lines
+            .iter()
+            .map(|line| parse_todo_line(line, false, "#").expect("parse instruction"))
+            .collect();
+        items[2].message = "printf 'a  b # literal'   ".to_string();
+        items.remove(3);
+        let mut output = String::new();
+        for item in &items {
+            append_todo_item(&mut output, item).expect("serialize edited plan");
+        }
+        assert_eq!(
+            output,
+            "label onto\npick abc123 Keep subject\nx printf 'a  b # literal'   \nexec printf untouched\nreset onto\nmerge -C def456 side # preserve merge\nupdate-ref refs/heads/topic\n"
+        );
+        items.remove(2);
+        output.clear();
+        for item in &items {
+            append_todo_item(&mut output, item).expect("serialize removed exec");
+        }
+        assert_eq!(
+            output,
+            "label onto\npick abc123 Keep subject\nexec printf untouched\nreset onto\nmerge -C def456 side # preserve merge\nupdate-ref refs/heads/topic\n"
+        );
+    }
+
+    #[test]
     fn parses_operation_conflict_status_map() {
         let entry = "u UU N... 100644 100644 100644 100644 aaaaaaa bbbbbbb ccccccc file.txt";
         let conflict = parse_operation_conflict_entry(entry).expect("parse conflict");

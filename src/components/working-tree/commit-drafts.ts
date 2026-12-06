@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useAppStore, type AppStore } from "../../stores/app-store";
 
 interface CommitDraft {
   message: string;
@@ -42,4 +43,35 @@ export function setCommitOperation(repoPath: string, operation: CommitOperation 
   useCommitDraftStore.setState((state) => ({
     operations: { ...state.operations, [repoPath]: operation },
   }));
+}
+
+export async function runCommitOperation<T>(
+  repoPath: string,
+  submitted: CommitDraft,
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    const result = await run();
+    finishCommitDraft(repoPath, submitted);
+    return result;
+  } finally {
+    setCommitOperation(repoPath, undefined);
+  }
+}
+
+export function finishCommitInspection(
+  repoPath: string,
+  submitted: Pick<AppStore, "selected" | "route">,
+  files: readonly { path: string; staged: boolean }[] | undefined,
+) {
+  const current = useAppStore.getState();
+  const path = submitted.selected.filePath;
+  if (
+    files && path && submitted.selected.fileStaged &&
+    current.activeRepoPath === repoPath &&
+    current.route === submitted.route && current.selected === submitted.selected &&
+    !files.some((file) => file.path === path && file.staged)
+  ) {
+    current.setSelectedFile(null, false);
+  }
 }

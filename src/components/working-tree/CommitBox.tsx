@@ -1,11 +1,13 @@
+import { useLayoutEffect, useRef } from "react";
 import {
-  finishCommitDraft,
+  runCommitOperation,
+  finishCommitInspection,
   getCommitDraft,
   setCommitOperation,
   updateCommitDraft,
   useCommitDraftStore,
 } from "./commit-drafts";
-import { useAppStore } from "../../stores/app-store";
+import { useAppStore, type AppStore } from "../../stores/app-store";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gitMutations, gitQueries } from "../../lib/git-data";
 import { gitApi } from "../../lib/tauri-api";
@@ -21,6 +23,13 @@ export function CommitBox() {
 }
 
 function RepositoryCommitBox({ repoPath: activeRepoPath }: { repoPath: string }) {
+  const messageContainerRef = useRef<HTMLDivElement>(null);
+  const composerRequested = useAppStore((state) => state.commitComposerRequested);
+  useLayoutEffect(() => {
+    if (!composerRequested) return;
+    messageContainerRef.current?.querySelector("textarea")?.focus();
+    useAppStore.setState({ commitComposerRequested: false });
+  }, [composerRequested]);
   const draft = useCommitDraftStore((state) => state.drafts[activeRepoPath]) ?? getCommitDraft(activeRepoPath);
   const operation = useCommitDraftStore((state) => state.operations[activeRepoPath]);
   const { message, signOff, noVerify, allowEmpty } = draft;
@@ -28,39 +37,28 @@ function RepositoryCommitBox({ repoPath: activeRepoPath }: { repoPath: string })
   const queryClient = useQueryClient();
   const commitOptions = gitMutations.commit(queryClient, activeRepoPath);
   const amendOptions = gitMutations.amendCommit(queryClient, activeRepoPath);
-  const completeDraft = (submitted: typeof draft) => {
-    finishCommitDraft(activeRepoPath, submitted);
-    const store = useAppStore.getState();
-    if (store.activeRepoPath === activeRepoPath) store.setSelectedFile(null, false);
-  };
+  // Only reconcile the submitted inspector after the repository snapshot refreshes.
+  type SubmittedInspection = Pick<AppStore, "selected" | "route">;
   const commitMutation = useMutation({
     ...commitOptions,
     mutationFn: async (
-      { submittedDraft, ...request }: Parameters<NonNullable<typeof commitOptions.mutationFn>>[0] & { submittedDraft: typeof draft },
+      { submittedDraft, submittedInspection: _submittedInspection, ...request }: Parameters<NonNullable<typeof commitOptions.mutationFn>>[0] & { submittedDraft: typeof draft; submittedInspection: SubmittedInspection },
       context,
-    ) => {
-      try {
-        const result = await commitOptions.mutationFn!(request, context);
-        completeDraft(submittedDraft);
-        return result;
-      } finally {
-        setCommitOperation(activeRepoPath, undefined);
-      }
+    ) => runCommitOperation(activeRepoPath, submittedDraft, () => commitOptions.mutationFn!(request, context)),
+    onSuccess: async (data, variables, context, mutationContext) => {
+      await commitOptions.onSuccess?.(data, variables, context, mutationContext);
+      finishCommitInspection(activeRepoPath, variables.submittedInspection, queryClient.getQueryData(gitQueries.repositorySnapshot(activeRepoPath).queryKey)?.files);
     },
   });
   const amendMutation = useMutation({
     ...amendOptions,
     mutationFn: async (
-      { submittedDraft, ...request }: Parameters<NonNullable<typeof amendOptions.mutationFn>>[0] & { submittedDraft: typeof draft },
+      { submittedDraft, submittedInspection: _submittedInspection, ...request }: Parameters<NonNullable<typeof amendOptions.mutationFn>>[0] & { submittedDraft: typeof draft; submittedInspection: SubmittedInspection },
       context,
-    ) => {
-      try {
-        const result = await amendOptions.mutationFn!(request, context);
-        completeDraft(submittedDraft);
-        return result;
-      } finally {
-        setCommitOperation(activeRepoPath, undefined);
-      }
+    ) => runCommitOperation(activeRepoPath, submittedDraft, () => amendOptions.mutationFn!(request, context)),
+    onSuccess: async (data, variables, context, mutationContext) => {
+      await amendOptions.onSuccess?.(data, variables, context, mutationContext);
+      finishCommitInspection(activeRepoPath, variables.submittedInspection, queryClient.getQueryData(gitQueries.repositorySnapshot(activeRepoPath).queryKey)?.files);
     },
   });
   const { data: repoInfo } = useQuery(gitQueries.repositoryInfo(activeRepoPath));
@@ -103,7 +101,7 @@ function RepositoryCommitBox({ repoPath: activeRepoPath }: { repoPath: string })
       useCommitDraftStore.getState().operations[activeRepoPath]
     ) return;
     setCommitOperation(activeRepoPath, "commit");
-    commitMutation.mutate({ message: commitMessage, signOff, noVerify, allowEmpty, submittedDraft: draft });
+    commitMutation.mutate({ message: commitMessage, signOff, noVerify, allowEmpty, submittedDraft: draft, submittedInspection: useAppStore.getState() });
   };
 
   const handleAmend = async () => {
@@ -126,7 +124,7 @@ function RepositoryCommitBox({ repoPath: activeRepoPath }: { repoPath: string })
       getCommitDraft(activeRepoPath) !== draft
     ) return;
     setCommitOperation(activeRepoPath, "amend");
-    amendMutation.mutate({ message: message.trim() || null, signOff, noVerify, allowEmpty, submittedDraft: draft });
+    amendMutation.mutate({ message: message.trim() || null, signOff, noVerify, allowEmpty, submittedDraft: draft, submittedInspection: useAppStore.getState() });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -168,8 +166,9 @@ function RepositoryCommitBox({ repoPath: activeRepoPath }: { repoPath: string })
         </span>
       </header>
 
-      <div className="p-1.5">
+      <div ref={messageContainerRef} className="p-1.5">
         <Textarea
+          aria-label="Commit message"
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={handleKeyDown}
