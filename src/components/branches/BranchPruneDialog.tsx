@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -16,7 +16,7 @@ import {
 import { formatAppError } from "../../lib/app-error";
 import type { LocalBranchPruneCandidate } from "../../types/git";
 import { Button, Select } from "../ui";
-import { useAppDialog } from "../common/AppDialogProvider";
+import { useAppDialog, useAppDialogSurface } from "../common/AppDialogProvider";
 
 export function BranchPruneButton({
   repoPath,
@@ -75,6 +75,12 @@ function BranchPruneDialog({
   const [selectedLocal, setSelectedLocal] = useState<Set<string>>(new Set());
   const [forceLocalPrune, setForceLocalPrune] = useState(false);
   const remotes = remotesQuery.data ?? [];
+  const controlId = useId();
+  const busy = previewMutation.isPending || pruneMutation.isPending;
+  const localBusy = localPlanMutation.isPending || localPruneMutation.isPending;
+  const surface = useAppDialogSurface(true, () => {
+    if (!busy) onClose();
+  });
 
   useEffect(() => {
     if (!remote && remotes[0]) setRemote(remotes[0].name);
@@ -89,6 +95,7 @@ function BranchPruneDialog({
 
   const runPreview = async () => {
     if (!remote) return;
+    surface.ref.current?.focus({ preventScroll: true });
     try {
       const lines = await previewMutation.mutateAsync(remote);
       // The backend returns a human-readable sentinel when Git reports no stale
@@ -124,10 +131,12 @@ function BranchPruneDialog({
       tone: staleCount > 0 ? "warning" : "default",
     });
     if (!confirmed) return;
+    surface.ref.current?.focus({ preventScroll: true });
     pruneMutation.mutate(remote, { onSuccess: onClose });
   };
 
   const scanLocal = async () => {
+    surface.ref.current?.focus({ preventScroll: true });
     try {
       const candidates = await localPlanMutation.mutateAsync();
       setLocalCandidates(candidates);
@@ -172,6 +181,7 @@ function BranchPruneDialog({
       tone: forceLocalPrune ? "danger" : "warning",
     });
     if (!confirmed) return;
+    surface.ref.current?.focus({ preventScroll: true });
     localPruneMutation.mutate(
       { branches, force: forceLocalPrune },
       {
@@ -190,24 +200,25 @@ function BranchPruneDialog({
 
   const error =
     remotesQuery.error ?? previewMutation.error ?? pruneMutation.error;
-  const busy = previewMutation.isPending || pruneMutation.isPending;
-  const localBusy = localPlanMutation.isPending || localPruneMutation.isPending;
   const selectedLocalCount = localCandidates.filter((candidate) =>
     selectedLocal.has(candidate.branch),
   ).length;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[220] flex items-center justify-center bg-black/60 px-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[220] flex items-center justify-center bg-black/60 p-[var(--space-4)] backdrop-blur-[2px]"
       role="presentation"
     >
       <section
+        {...surface}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="branch-prune-title"
-        className="w-[calc(100vw-2rem)] max-w-2xl overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)]"
+        aria-describedby="branch-prune-description"
+        className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)] outline-none"
       >
-        <header className="flex items-start gap-3 border-b border-[var(--color-border-muted)] px-4 py-3">
+        <header className="flex shrink-0 items-start gap-[var(--space-3)] border-b border-[var(--color-border-muted)] px-[var(--space-4)] py-[var(--space-3)]">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] text-[var(--color-accent)]">
             <GitBranch className="h-4 w-4" />
           </div>
@@ -218,7 +229,7 @@ function BranchPruneDialog({
             >
               Prune stale branches
             </h2>
-            <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+            <p id="branch-prune-description" className="mt-1 text-xs text-[var(--color-text-muted)]">
               Preview remote-tracking refs whose branches no longer exist on the
               selected remote.
             </p>
@@ -235,10 +246,11 @@ function BranchPruneDialog({
           </Button>
         </header>
 
-        <div className="space-y-3 px-4 py-3">
-          <label className="block space-y-1.5 text-xs text-[var(--color-text-secondary)]">
-            <span>Remote</span>
+        <div className="min-h-0 space-y-[var(--space-3)] overflow-y-auto px-[var(--space-4)] py-[var(--space-3)]">
+          <div className="space-y-[var(--space-1)] text-xs text-[var(--color-text-secondary)]">
+            <label htmlFor={`${controlId}-remote`}>Remote</label>
             <Select
+              id={`${controlId}-remote`}
               value={remote}
               onValueChange={(item) => setRemote(item)}
               options={remotes.map((item) => ({
@@ -246,31 +258,32 @@ function BranchPruneDialog({
                 label: item.name,
               }))}
               disabled={busy || remotes.length === 0}
-              className="w-full"
+              className="w-full [min-height:var(--size-control)]"
               ariaLabel="Remote"
             />
-          </label>
+          </div>
 
           {remotes.length === 0 && !remotesQuery.isLoading ? (
-            <p className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-xs text-[var(--color-text-muted)]">
+            <p className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-[var(--space-3)] py-[var(--space-2)] text-xs text-[var(--color-text-muted)]">
               Add a Git remote before pruning remote-tracking branches.
             </p>
           ) : null}
 
           {preview !== null ? (
             <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
-              <div className="flex items-center border-b border-[var(--color-border-muted)] px-3 py-2 text-xs">
+              <div className="flex items-center border-b border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-2)] text-xs">
                 <span className="font-medium text-[var(--color-text-primary)]">
                   Dry-run result
                 </span>
                 <span
+                  role="status"
                   className="ml-auto giteye-chip tabular-nums"
                   data-tone={preview.length > 0 ? "warning" : "success"}
                 >
                   {preview.length} stale
                 </span>
               </div>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap p-3 font-mono text-[11px] leading-5 text-[var(--color-text-secondary)]">
+              <pre aria-label="Remote prune dry-run output" tabIndex={0} className="max-h-64 overflow-auto whitespace-pre-wrap break-words p-[var(--space-3)] font-mono text-[11px] leading-5 text-[var(--color-text-secondary)]">
                 {preview.length > 0
                   ? preview.join("\n")
                   : "No stale remote-tracking branches."}
@@ -279,19 +292,21 @@ function BranchPruneDialog({
           ) : null}
 
           {error ? (
-            <p className="rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger)]">
+            <p role="alert" className="break-words rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-[var(--space-3)] py-[var(--space-2)] text-xs text-[var(--color-danger)]">
               {formatAppError(error)}
             </p>
           ) : null}
 
-          <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
-            <div className="flex items-center gap-2 border-b border-[var(--color-border-muted)] px-3 py-2 text-xs">
-              <span className="font-medium text-[var(--color-text-primary)]">
-                Stale local branches
-              </span>
-              <span className="text-[var(--color-text-muted)]">
-                merged into HEAD or with a deleted upstream
-              </span>
+          <section aria-labelledby="branch-prune-local-title" className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
+            <div className="flex flex-wrap items-center gap-[var(--space-2)] border-b border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-2)] text-xs">
+              <div className="min-w-0">
+                <h3 id="branch-prune-local-title" className="font-medium text-[var(--color-text-primary)]">
+                  Stale local branches
+                </h3>
+                <p className="mt-0.5 text-[var(--color-text-muted)]">
+                  Merged into HEAD or with a deleted upstream
+                </p>
+              </div>
               <Button
                 variant="ghost"
                 size="sm"
@@ -312,7 +327,7 @@ function BranchPruneDialog({
               </Button>
             </div>
             {localPruneMutation.error ? (
-              <p className="border-b border-[var(--color-border-muted)] px-3 py-2 text-[11px] text-[var(--color-danger)]">
+              <p role="alert" className="break-words border-b border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-2)] text-[11px] text-[var(--color-danger)]">
                 {formatAppError(localPruneMutation.error)}
               </p>
             ) : null}
@@ -321,7 +336,7 @@ function BranchPruneDialog({
                 <ul className="max-h-48 overflow-auto">
                   {localCandidates.map((candidate) => (
                     <li key={candidate.branch}>
-                      <label className="flex cursor-pointer items-center gap-2 border-b border-[var(--color-border-muted)] px-3 py-1.5 text-xs last:border-b-0 hover:bg-[var(--color-bg-secondary)]">
+                      <label className="flex cursor-pointer items-center gap-[var(--space-2)] border-b border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-table-cell)] text-xs hover:bg-[var(--color-bg-secondary)]">
                         <input
                           type="checkbox"
                           checked={selectedLocal.has(candidate.branch)}
@@ -329,7 +344,7 @@ function BranchPruneDialog({
                           disabled={localBusy}
                           className="accent-[var(--color-danger)]"
                         />
-                        <span className="min-w-0 flex-1 truncate font-mono text-[var(--color-text-primary)]">
+                        <span title={candidate.branch} className="min-w-0 flex-1 truncate font-mono text-[var(--color-text-primary)]">
                           {candidate.branch}
                         </span>
                         {candidate.fullyMerged ? (
@@ -352,9 +367,11 @@ function BranchPruneDialog({
                     </li>
                   ))}
                 </ul>
-                <label className="flex cursor-pointer items-start gap-2 border-t border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2.5 text-xs">
+                <label className="flex cursor-pointer items-start gap-[var(--space-2)] border-t border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-[var(--space-3)] py-[var(--space-2)] text-xs">
                   <input
                     type="checkbox"
+                    aria-labelledby={`${controlId}-force-label`}
+                    aria-describedby={`${controlId}-force-help`}
                     checked={forceLocalPrune}
                     onChange={(event) =>
                       setForceLocalPrune(event.target.checked)
@@ -363,10 +380,10 @@ function BranchPruneDialog({
                     className="mt-0.5 accent-[var(--color-danger)]"
                   />
                   <span>
-                    <strong className="block font-semibold text-[var(--color-danger)]">
+                    <strong id={`${controlId}-force-label`} className="block font-semibold text-[var(--color-danger)]">
                       Force prune unmerged branches
                     </strong>
-                    <span className="mt-0.5 block text-[11px] leading-4 text-[var(--color-text-secondary)]">
+                    <span id={`${controlId}-force-help`} className="mt-0.5 block text-[11px] leading-4 text-[var(--color-text-secondary)]">
                       Uses <code>git branch -D</code>. Selected branches are
                       deleted even when commits have not been merged.
                     </span>
@@ -374,7 +391,7 @@ function BranchPruneDialog({
                 </label>
                 {localPruneMutation.data &&
                 localPruneMutation.data.failed.length > 0 ? (
-                  <p className="border-t border-[var(--color-border-muted)] px-3 py-2 text-[11px] text-[var(--color-text-muted)]">
+                  <p role="status" className="break-words border-t border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-2)] text-[11px] text-[var(--color-text-muted)]">
                     Skipped:{" "}
                     {localPruneMutation.data.failed
                       .map((failure) => `${failure.branch} — ${failure.reason}`)
@@ -383,7 +400,7 @@ function BranchPruneDialog({
                 ) : null}
               </>
             ) : (
-              <p className="px-3 py-3 text-center text-[11px] text-[var(--color-text-muted)]">
+              <p role="status" className="px-[var(--space-3)] py-[var(--space-3)] text-center text-[11px] text-[var(--color-text-muted)]">
                 {localPlanMutation.isPending
                   ? "Scanning local branches…"
                   : localCandidates.length === 0 && localPlanMutation.data
@@ -391,10 +408,10 @@ function BranchPruneDialog({
                     : "Run a scan to find local branches that are fully merged or whose upstream was deleted."}
               </p>
             )}
-          </div>
+          </section>
         </div>
 
-        <footer className="flex items-center justify-end gap-2 border-t border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]/70 px-4 py-2.5">
+        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-[var(--space-2)] border-t border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]/70 px-[var(--space-4)] py-[var(--space-2)]">
           {selectedLocalCount > 0 ? (
             <Button
               variant="danger"
