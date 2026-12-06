@@ -46,9 +46,10 @@ pub fn get_lfs_status(repo_path: &Path) -> Result<LfsStatus, AppError> {
     .map(|value| value.contains("git-lfs"))
     .unwrap_or(false);
 
-    let tracked_patterns = GitCli::run(repo_path, &["lfs", "track", "--list"])
-        .map(|output| parse_lfs_track_list(&output))
-        .unwrap_or_default();
+    let (tracked_patterns, error) = match list_lfs_track_patterns(repo_path) {
+        Ok(patterns) => (patterns, None),
+        Err(error) => (Vec::new(), Some(error.to_string())),
+    };
     let files = GitCli::run(repo_path, &["lfs", "ls-files", "--long", "--size"])
         .map(|output| parse_lfs_file_list(&output))
         .unwrap_or_default();
@@ -63,8 +64,38 @@ pub fn get_lfs_status(repo_path: &Path) -> Result<LfsStatus, AppError> {
         concurrent_transfers,
         tracked_patterns,
         files,
-        error: None,
+        error,
     })
+}
+
+fn list_lfs_track_patterns(repo_path: &Path) -> Result<Vec<LfsTrackPattern>, AppError> {
+    // With no patterns, `track` lists them. It normally also installs hooks, which
+    // a status query must not do.
+    let output = GitCli::command()
+        .args(["lfs", "track", "--no-excluded"])
+        .env("GIT_LFS_TRACK_NO_INSTALL_HOOKS", "1")
+        .current_dir(repo_path)
+        .output()
+        .map_err(|error| AppError::IoError(error.to_string()))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let detail = if stderr.trim().is_empty() {
+            stdout.trim()
+        } else {
+            stderr.trim()
+        };
+        return Err(AppError::GitError(format!(
+            "Unable to list tracked LFS patterns ({}){}",
+            output.status,
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", redact_git_output(detail))
+            }
+        )));
+    }
+    Ok(parse_lfs_track_list(&String::from_utf8_lossy(&output.stdout)))
 }
 
 pub fn install_lfs(repo_path: &Path) -> Result<(), AppError> {
@@ -550,26 +581,18 @@ fn parse_lfs_track_list(output: &str) -> Vec<LfsTrackPattern> {
     output
         .lines()
         .filter_map(|line| {
-            let line = line.trim();
-            if line.is_empty() {
+            // Rows are indented; section headings are not and may be localized.
+            let row = line.strip_prefix("    ")?.trim_end().strip_suffix(')')?;
+            let (pattern, source) = row.rsplit_once(" (")?;
+            let pattern = pattern.strip_suffix(" [lockable]").unwrap_or(pattern);
+            let pattern = pattern.trim_matches('"');
+            if pattern.is_empty() {
                 return None;
             }
-            let (pattern, source) = if let Some((pattern, source)) = line.rsplit_once(" (") {
-                (
-                    pattern.trim().trim_matches('"'),
-                    Some(source.trim_end_matches(')').to_string()),
-                )
-            } else {
-                (line.trim().trim_matches('"'), None)
-            };
-            if pattern.is_empty() {
-                None
-            } else {
-                Some(LfsTrackPattern {
-                    pattern: pattern.to_string(),
-                    source,
-                })
-            }
+            Some(LfsTrackPattern {
+                pattern: pattern.to_string(),
+                source: Some(source.to_string()),
+            })
         })
         .collect()
 }
@@ -622,14 +645,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_lfs_track_output() {
-        let patterns =
-            parse_lfs_track_list("*.psd (.gitattributes)\n\"assets/**\" (.git/info/attributes)\n");
+    fn parses_real_lfs_track_rows_without_the_heading_or_lockable_marker() {
+        let patterns = parse_lfs_track_list(concat!(
+            "Listing tracked patterns\n",
+            "    *.bin (.gitattributes)\n",
+            "    \"assets/**\" [lockable] (.git/info/attributes)\n",
+            "    illustrations[[:space:]]2/*.psd (art/.gitattributes)\n",
+        ));
 
-        assert_eq!(patterns.len(), 2);
-        assert_eq!(patterns[0].pattern, "*.psd");
+        assert_eq!(patterns.len(), 3);
+        assert_eq!(patterns[0].pattern, "*.bin");
         assert_eq!(patterns[0].source.as_deref(), Some(".gitattributes"));
         assert_eq!(patterns[1].pattern, "assets/**");
+        assert_eq!(patterns[1].source.as_deref(), Some(".git/info/attributes"));
+        assert_eq!(patterns[2].pattern, "illustrations[[:space:]]2/*.psd");
+        assert_eq!(patterns[2].source.as_deref(), Some("art/.gitattributes"));
     }
 
     #[test]
