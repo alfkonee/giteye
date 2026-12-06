@@ -5,7 +5,9 @@ use crate::models::rebase::{
     RebasePreviewItem, RebaseState, RebaseTodoItem, RerereStatus,
 };
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::ops::Bound::{Included, Unbounded};
 use std::path::{Path, PathBuf};
 
 struct RebasePaths {
@@ -31,6 +33,26 @@ fn get_rebase_state(repo_path: &Path) -> Result<RebaseState, AppError> {
         });
     };
 
+    let comment_prefix = GitCli::run(
+        repo_path,
+        &["config", "--get-regexp", r"^core\.comment(char|string)$"],
+    )
+    .ok();
+    let comment_prefix = comment_prefix
+        .as_deref()
+        .and_then(|config| config.lines().last())
+        .and_then(|line| line.split_once(' '))
+        .map(|(_, value)| value)
+        .filter(|value| !value.is_empty() && *value != "auto")
+        .unwrap_or("#");
+    let mut todo = parse_todo_file(
+        &rebase_paths.dir.join("git-rebase-todo"),
+        false,
+        comment_prefix,
+    )?;
+    let mut done = parse_todo_file(&rebase_paths.dir.join("done"), true, comment_prefix)?;
+    resolve_todo_subjects(repo_path, todo.iter_mut().chain(&mut done));
+
     Ok(RebaseState {
         in_progress: true,
         rebase_dir: Some(rebase_paths.display_dir),
@@ -39,8 +61,8 @@ fn get_rebase_state(repo_path: &Path) -> Result<RebaseState, AppError> {
         orig_head: read_optional_file(&rebase_paths.dir.join("orig-head"))?,
         current_step: read_first_optional_u32(&rebase_paths.dir, &["msgnum", "next"])?,
         total_steps: read_first_optional_u32(&rebase_paths.dir, &["end", "last"])?,
-        todo: parse_todo_file(&rebase_paths.dir.join("git-rebase-todo"), false)?,
-        done: parse_todo_file(&rebase_paths.dir.join("done"), true)?,
+        todo,
+        done,
         conflicts: get_conflicted_files(repo_path)?,
     })
 }
@@ -461,7 +483,11 @@ fn read_first_optional_u32(dir: &Path, names: &[&str]) -> Result<Option<u32>, Ap
     Ok(None)
 }
 
-fn parse_todo_file(path: &Path, completed: bool) -> Result<Vec<RebaseTodoItem>, AppError> {
+fn parse_todo_file(
+    path: &Path,
+    completed: bool,
+    comment_prefix: &str,
+) -> Result<Vec<RebaseTodoItem>, AppError> {
     let content = match fs::read_to_string(path) {
         Ok(content) => content,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -470,24 +496,31 @@ fn parse_todo_file(path: &Path, completed: bool) -> Result<Vec<RebaseTodoItem>, 
 
     Ok(content
         .lines()
-        .filter_map(|line| parse_todo_line(line, completed))
+        .filter_map(|line| parse_todo_line(line, completed, comment_prefix))
         .collect())
 }
 
-fn parse_todo_line(line: &str, completed: bool) -> Option<RebaseTodoItem> {
-    let trimmed = line.trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') {
+fn parse_todo_line(line: &str, completed: bool, comment_prefix: &str) -> Option<RebaseTodoItem> {
+    let trimmed = line.trim_start_matches([' ', '\t']);
+    if trimmed.is_empty() {
         return None;
     }
 
-    let action_end = trimmed.find(char::is_whitespace).unwrap_or(trimmed.len());
-    let action = &trimmed[..action_end];
-    let after_action = trimmed[action_end..].trim_start();
-    let commit_end = after_action
-        .find(char::is_whitespace)
-        .unwrap_or(after_action.len());
-    let commit = &after_action[..commit_end];
-    let message = after_action[commit_end..].trim_start();
+    let (action, mut after_action) = split_todo_token(trimmed);
+    if trimmed.starts_with(comment_prefix) && !is_todo_action(action) {
+        return None;
+    }
+    if matches!(action, "fixup" | "f" | "merge" | "m") {
+        let (option, argument) = split_todo_token(after_action);
+        if matches!(option, "-c" | "-C") {
+            after_action = argument;
+        }
+    }
+    let (commit, message) = if matches!(action, "exec" | "x") {
+        ("", after_action)
+    } else {
+        split_todo_token(after_action.trim_end())
+    };
 
     Some(RebaseTodoItem {
         action: action.to_string(),
@@ -495,6 +528,116 @@ fn parse_todo_line(line: &str, completed: bool) -> Option<RebaseTodoItem> {
         message: message.to_string(),
         raw: line.to_string(),
         completed,
+    })
+}
+
+fn split_todo_token(value: &str) -> (&str, &str) {
+    let end = value.find([' ', '\t']).unwrap_or(value.len());
+    (&value[..end], value[end..].trim_start_matches([' ', '\t']))
+}
+
+fn is_todo_action(action: &str) -> bool {
+    is_todo_commit_action(action)
+        || matches!(
+            action,
+            "exec"
+                | "x"
+                | "break"
+                | "b"
+                | "label"
+                | "l"
+                | "reset"
+                | "t"
+                | "merge"
+                | "m"
+                | "update-ref"
+                | "u"
+                | "noop"
+        )
+}
+
+fn is_todo_commit_action(action: &str) -> bool {
+    matches!(
+        action,
+        "pick"
+            | "p"
+            | "revert"
+            | "edit"
+            | "e"
+            | "reword"
+            | "r"
+            | "fixup"
+            | "f"
+            | "squash"
+            | "s"
+            | "drop"
+            | "d"
+    )
+}
+
+fn resolve_todo_subjects<'a>(
+    repo_path: &Path,
+    items: impl Iterator<Item = &'a mut RebaseTodoItem>,
+) {
+    // Recent Git prefixes inline instruction text with literal "# " regardless
+    // of core.commentString. Older Git may put a real subject beginning "# "
+    // in that same position. Ask Git for the subjects only when ambiguous.
+    let candidates: Vec<_> = items
+        .filter(|item| {
+            is_todo_commit_action(&item.action)
+                && item.message.starts_with("# ")
+                && (4..=64).contains(&item.commit.len())
+                && item.commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let ids: BTreeSet<_> = candidates.iter().map(|item| item.commit.as_str()).collect();
+    let mut stdin = String::new();
+    for id in ids {
+        stdin.push_str(id);
+        stdin.push('\n');
+    }
+    let Ok(output) = GitCli::run_with_input(
+        repo_path,
+        &[
+            "log",
+            "--no-walk=unsorted",
+            "--no-notes",
+            "--no-show-signature",
+            "--format=%H%x00%s",
+            "--stdin",
+        ],
+        &stdin,
+    ) else {
+        return;
+    };
+    let subjects: BTreeMap<_, _> = output
+        .lines()
+        .filter_map(|line| line.split_once('\0'))
+        .collect();
+    for item in candidates {
+        let id = item.commit.as_str();
+        if let Some((_, subject)) = subjects
+            .range::<str, _>((Included(id), Unbounded))
+            .next()
+            .filter(|(hash, _)| hash.starts_with(id))
+        {
+            if todo_subject_annotation(&item.message, subject) {
+                item.message = subject.to_string();
+            }
+        }
+    }
+}
+
+fn todo_subject_annotation(message: &str, subject: &str) -> bool {
+    message.strip_prefix("# ").is_some_and(|annotation| {
+        annotation == subject
+            || (!subject.is_empty()
+                && annotation
+                    .strip_prefix(subject)
+                    .is_some_and(|suffix| suffix.starts_with(' ')))
     })
 }
 
@@ -521,6 +664,66 @@ fn append_todo_item(todo: &mut String, item: &RebaseTodoItem) -> Result<(), AppE
         ));
     }
 
+    if let Some(original) = parse_todo_line(&item.raw, false, "#") {
+        validate_todo_field(&item.raw)?;
+        let unchanged_message = original.message == item.message
+            || (is_todo_commit_action(&original.action)
+                && todo_subject_annotation(&original.message, &item.message));
+        if action != original.action
+            && !(is_todo_commit_action(action) && is_todo_commit_action(&original.action))
+        {
+            return Err(AppError::SerializationError(
+                "Only commit actions can be changed in the rebase plan".to_string(),
+            ));
+        }
+        if original.commit == commit && unchanged_message {
+            let raw = item.raw.as_str();
+            let action_start = raw.len() - raw.trim_start_matches([' ', '\t']).len();
+            let action_end = action_start + original.action.len();
+            if action == original.action {
+                todo.push_str(raw);
+                todo.push('\n');
+                return Ok(());
+            }
+            if is_todo_commit_action(action) && is_todo_commit_action(&original.action) {
+                todo.push_str(&raw[..action_start]);
+                todo.push_str(action);
+                let tail = &raw[action_end..];
+                let (option, _) = split_todo_token(tail.trim_start_matches([' ', '\t']));
+                if matches!(original.action.as_str(), "fixup" | "f")
+                    && !matches!(action, "fixup" | "f")
+                    && matches!(option, "-c" | "-C")
+                {
+                    let option_start = tail.len() - tail.trim_start_matches([' ', '\t']).len();
+                    todo.push_str(&tail[option_start + option.len()..]);
+                } else {
+                    todo.push_str(tail);
+                }
+                todo.push('\n');
+                return Ok(());
+            }
+        }
+    }
+
+    if matches!(action, "exec" | "x") {
+        validate_todo_field(&item.message)?;
+        if !commit.is_empty() || item.message.trim().is_empty() {
+            return Err(AppError::SerializationError(
+                "Exec steps require a shell command and no commit".to_string(),
+            ));
+        }
+        todo.push_str(action);
+        todo.push(' ');
+        todo.push_str(&item.message);
+        todo.push('\n');
+        return Ok(());
+    }
+    if matches!(action, "break" | "b") && (!commit.is_empty() || !item.message.is_empty()) {
+        return Err(AppError::SerializationError(
+            "Break steps do not accept arguments".to_string(),
+        ));
+    }
+
     todo.push_str(action);
     if !commit.is_empty() {
         todo.push(' ');
@@ -538,9 +741,9 @@ fn append_todo_item(todo: &mut String, item: &RebaseTodoItem) -> Result<(), AppE
 }
 
 fn validate_todo_field(value: &str) -> Result<(), AppError> {
-    if value.contains(|c| c == '\r' || c == '\n') {
+    if value.contains(['\r', '\n', '\0']) {
         Err(AppError::SerializationError(
-            "Rebase todo fields cannot contain newlines".to_string(),
+            "Rebase todo fields cannot contain newlines or NUL characters".to_string(),
         ))
     } else {
         Ok(())
@@ -551,7 +754,8 @@ fn validate_todo_field(value: &str) -> Result<(), AppError> {
 mod tests {
     use super::{
         append_todo_item, get_rerere_config, get_rerere_status, parse_operation_conflict_entry,
-        parse_todo_line, preview_rebase, required_git_arg, set_rerere_enabled, GitCli,
+        parse_todo_line, preview_rebase, required_git_arg, resolve_todo_subjects,
+        set_rerere_enabled, GitCli,
     };
     use crate::models::rebase::RebaseTodoItem;
     use std::fs;
@@ -599,14 +803,74 @@ mod tests {
 
     #[test]
     fn parses_rebase_todo_lines() {
-        let item = parse_todo_line("pick abc123 Add checkout validation", false).unwrap();
+        let item = parse_todo_line("pick abc123 Add checkout validation", false, "#").unwrap();
         assert_eq!(item.action, "pick");
         assert_eq!(item.commit, "abc123");
         assert_eq!(item.message, "Add checkout validation");
         assert!(!item.completed);
 
-        assert!(parse_todo_line("# pick ignored comment", false).is_none());
-        assert!(parse_todo_line("", false).is_none());
+        assert!(parse_todo_line("# pick ignored comment", false, "#").is_none());
+        assert!(parse_todo_line("// configured comment", false, "//").is_none());
+        assert!(parse_todo_line("", false, "#").is_none());
+    }
+
+    #[test]
+    fn resolves_annotated_todo_subjects_without_losing_literal_hash_subjects_or_raw_lines() {
+        let temp = TestDir::new("todo-subjects");
+        init_repo(&temp.path);
+        git(&temp.path, &["config", "commit.cleanup", "verbatim"]);
+        let fixup = commit_file(&temp.path, "fix.txt", "fix\n", "fixup! Feature");
+        let literal = commit_file(&temp.path, "title.txt", "title\n", "# fixup! Literal");
+        let annotated = format!("pick {}  # fixup! Feature", &fixup[..12]);
+        let older = format!("pick {fixup} fixup! Feature");
+        let older_literal = format!("pick {literal} # fixup! Literal");
+        let annotated_literal = format!("pick {literal} # # fixup! Literal");
+        let exec = "exec printf 'a  b # literal'   ";
+        let short_exec = "\tx\tprintf 'repeated  spaces # literal' ";
+        let fixup_with_message = format!("f -C {fixup}  # fixup! Feature");
+        let mut items: Vec<_> = [
+            annotated.as_str(),
+            older.as_str(),
+            older_literal.as_str(),
+            annotated_literal.as_str(),
+            exec,
+            short_exec,
+            fixup_with_message.as_str(),
+        ]
+        .into_iter()
+        .map(|line| parse_todo_line(line, false, "//").expect("parse todo"))
+        .collect();
+
+        resolve_todo_subjects(&temp.path, items.iter_mut());
+        assert_eq!(items[0].message, "fixup! Feature");
+        assert_eq!(items[1].message, "fixup! Feature");
+        assert_eq!(items[2].message, "# fixup! Literal");
+        assert_eq!(items[3].message, "# fixup! Literal");
+        assert_eq!(items[4].commit, "");
+        assert_eq!(items[4].message, "printf 'a  b # literal'   ");
+        assert_eq!(items[5].message, "printf 'repeated  spaces # literal' ");
+        assert_eq!(items[6].commit, fixup);
+        assert_eq!(items[6].message, "fixup! Feature");
+
+        items[0].action = "fixup".to_string();
+        let mut output = String::new();
+        for item in &items {
+            append_todo_item(&mut output, item).expect("serialize todo");
+        }
+        assert_eq!(
+            output,
+            format!("fixup {}  # fixup! Feature\n{older}\n{older_literal}\n{annotated_literal}\n{exec}\n{short_exec}\n{fixup_with_message}\n", &fixup[..12])
+        );
+
+        items[6].action = "pick".to_string();
+        output.clear();
+        append_todo_item(&mut output, &items[6]).expect("change fixup to pick");
+        assert_eq!(output, format!("pick {fixup}  # fixup! Feature\n"));
+
+        items[0].action = "exec".to_string();
+        items[5].action = "drop".to_string();
+        assert!(append_todo_item(&mut output, &items[0]).is_err());
+        assert!(append_todo_item(&mut output, &items[5]).is_err());
     }
 
     #[test]
@@ -626,6 +890,28 @@ mod tests {
         .unwrap();
 
         assert_eq!(output, "squash def456 Combine fixes\n");
+    }
+
+    #[test]
+    fn adds_exec_and_break_without_reinterpreting_their_arguments() {
+        let mut output = String::new();
+        let mut item = RebaseTodoItem {
+            action: "exec".to_string(),
+            commit: String::new(),
+            message: "printf 'a  b # literal'   ".to_string(),
+            raw: String::new(),
+            completed: false,
+        };
+        append_todo_item(&mut output, &item).unwrap();
+        item.action = "break".to_string();
+        assert!(append_todo_item(&mut output, &item).is_err());
+        item.message.clear();
+        append_todo_item(&mut output, &item).unwrap();
+        item.action = "exec".to_string();
+        assert!(append_todo_item(&mut output, &item).is_err());
+        item.message = "printf safe\nbreak".to_string();
+        assert!(append_todo_item(&mut output, &item).is_err());
+        assert_eq!(output, "exec printf 'a  b # literal'   \nbreak\n");
     }
 
     #[test]
