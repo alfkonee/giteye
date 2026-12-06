@@ -9,10 +9,28 @@ async function branches(ctx, mode) {
   await ctx.assert({ selector: ".branch-browser h2", textIncludes: "Branches" });
   await ctx.click({ selector: `[aria-label="Branch layout"] button[aria-label="${mode === "grid" ? "Grid" : "List"} view"]` });
   await ctx.assert({ selector: `[aria-label="Branch layout"] button[aria-label="${mode === "grid" ? "Grid" : "List"} view"]`, attributes: { "aria-pressed": "true" } });
-  await ctx.assert({ selector: `[aria-label="Local branches"] .branch-refs-${mode}` });
-  await ctx.assert({ selector: '[aria-label="Local branches"] [aria-label$=", current branch"]' });
-  await ctx.assert({ selector: '[aria-label="Local branches"] [aria-label="main, current branch"] .branch-ref-upstream', text: "Tracks origin/main" });
-  await ctx.assert({ selector: '[aria-label="Remote branches"] article[aria-label]', min: 1 });
+  const local = `[aria-label="Local branches"] .branch-refs-${mode}`;
+  const remote = `[aria-label="Remote branches"] .branch-refs-${mode}`;
+  const current = `${local} .branch-ref[aria-label="main, current branch"]`;
+  await ctx.assert({ selector: local });
+  await ctx.assert({ selector: `${local} .branch-ref[aria-label$=", current branch"]` });
+  await ctx.assert({ selector: `${current} .branch-ref-upstream`, text: "Tracks origin/main" });
+  await ctx.assert({ selector: `${remote} .branch-ref[aria-label="origin/main"]` });
+
+  if (mode === "list") {
+    const columns = ["Branch", "Latest commit", "Upstream", "Ahead / behind", "Actions"];
+    for (const group of [local, remote]) {
+      const headers = `${group} .branch-ref-list-header > [role="columnheader"]`;
+      await ctx.assert({ selector: headers, count: columns.length });
+      for (const [index, text] of columns.entries()) {
+        await ctx.assert({ selector: `${headers}:nth-child(${index + 1})`, text });
+      }
+    }
+    const counts = `${current} .branch-ref-list-divergence .branch-ref-divergence > span`;
+    await ctx.assert({ selector: counts, count: 2 });
+    await ctx.assert({ selector: counts, text: "2 ahead" });
+    await ctx.assert({ selector: counts, text: "3 behind" });
+  }
 }
 
 export const scenarios = [

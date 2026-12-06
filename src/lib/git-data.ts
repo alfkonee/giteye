@@ -701,26 +701,27 @@ function failGitActionNotice(
   if (!context) {
     return;
   }
+  const { detail, recoveryHint } = describeGitActionError(error, context.recoveryHint);
+  useNoticeStore.getState().finishNotice(context.noticeId, "error", detail, recoveryHint);
+}
+
+function describeGitActionError(error: unknown, operationRecoveryHint: string | null = null) {
   const normalized = normalizeAppError(error);
   const recoveryHint = [...new Set(
-    [normalized.recoveryHint, context.recoveryHint]
+    [normalized.recoveryHint, operationRecoveryHint]
       .filter((hint): hint is string => Boolean(hint?.trim()))
       .map((hint) => hint.trim()),
   )].join("\n") || null;
 
-  useNoticeStore
-    .getState()
-    .finishNotice(
-      context.noticeId,
-      "error",
-      formatAppError({ ...normalized, message: normalized.message, recoveryHint: null }),
-      recoveryHint,
-    );
+  return {
+    detail: formatAppError({ ...normalized, message: normalized.message, recoveryHint: null }),
+    recoveryHint,
+  };
 }
 
 async function refreshRepositoryLists(
   queryClient: QueryClient,
-  context: GitMutationNoticeContext | undefined,
+  context?: GitMutationNoticeContext,
 ) {
   setGitActionDetail(context, "Refreshing repository lists…");
   await Promise.all([
@@ -1213,18 +1214,34 @@ export const gitMutations = {
   ) =>
     mutationOptions({
       mutationFn: (path: string) => gitApi.openRepository(path),
-      onMutate: (path) =>
-        startGitActionNotice("Opening repository", path, path),
+      onMutate: (path) => useNoticeStore.getState().startRepositoryOpen(path),
       onSuccess: async (data, _path, context) => {
         queryClient.setQueryData(
           gitKeys.repositorySnapshot(data.repositoryInfo.path),
           data,
         );
-        setActiveRepoPath(data.repositoryInfo.path);
-        await refreshRepositoryLists(queryClient, context);
-        finishGitActionNotice(context, "Repository loaded.");
+        if (context && useNoticeStore.getState().repositoryOpenStatus?.id === context.id) {
+          setActiveRepoPath(data.repositoryInfo.path);
+        }
+        await refreshRepositoryLists(queryClient);
+        if (context) {
+          useNoticeStore.getState().finishRepositoryOpen(
+            context,
+            "success",
+            `Opened ${data.repositoryInfo.name}`,
+          );
+        }
       },
-      onError: (error, _path, context) => failGitActionNotice(context, error),
+      onError: (error, _path, context) => {
+        if (!context) return;
+        const { detail, recoveryHint } = describeGitActionError(error);
+        useNoticeStore.getState().finishRepositoryOpen(
+          context,
+          "error",
+          detail,
+          recoveryHint ?? "Check that the folder exists, is readable, and contains a Git repository, then try again.",
+        );
+      },
     }),
 
   initRepository: (

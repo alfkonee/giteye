@@ -158,6 +158,8 @@
   --size-row: 30px;
   --size-control: 32px;
   --size-sidebar: 232px;
+  --size-workspace-rail: 181px;
+  --size-workspace-rail-collapsed: 63px;
   --size-panel-min: 260px;
   --size-nav-row: 36px;
   --size-repository-nav-row: 32px;
@@ -603,7 +605,11 @@ a {
 }
 
 .giteye-sidebar {
-  width: var(--size-sidebar);
+  width: var(--size-workspace-rail);
+}
+
+.giteye-sidebar-rail {
+  width: var(--size-workspace-rail-collapsed);
 }
 
 .giteye-workspace-frame {
@@ -1481,7 +1487,7 @@ a {
     position: absolute;
     inset: 0 auto 0 0;
     z-index: 50;
-    width: min(248px, calc(100vw - 48px));
+    max-width: calc(100vw - 48px);
     box-shadow: var(--shadow-elevated);
   }
 
@@ -1958,4 +1964,8 @@ a {
 .giteye-repository-section,
 .giteye-repository-ref-row {
   height: var(--size-ref-row);
+}
+
+.giteye-repository-dock > .giteye-repository-section {
+  margin-top: 0;
 }

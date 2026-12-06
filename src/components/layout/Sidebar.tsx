@@ -385,7 +385,7 @@ export function Sidebar() {
     : sidebarCollapsed;
   if (sidebarHidden) {
     return (
-      <div className="giteye-sidebar-rail flex min-h-0 w-12 shrink-0 flex-col items-center !border-[var(--menu-line)] !bg-[var(--menu-surface)] text-[var(--menu-text)]">
+      <div className="giteye-sidebar-rail flex min-h-0 shrink-0 flex-col items-center !border-[var(--menu-line)] !bg-[var(--menu-surface)] text-[var(--menu-text)]">
         <button
           onClick={() => {
             if (isNarrowViewport) setNarrowSidebarOpen(true);
@@ -422,7 +422,7 @@ export function Sidebar() {
                 aria-label={definition.label}
                 aria-current={activeView === definition.id ? "page" : undefined}
                 title={definition.label}
-                className={`flex h-8 w-8 items-center justify-center rounded-md border focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)] ${activeView === definition.id ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)] text-[var(--menu-text)]" : "border-transparent text-[var(--menu-muted)] hover:bg-[var(--menu-hover)]"}`}
+                className={`mx-auto flex h-8 w-8 items-center justify-center rounded-md border focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)] ${activeView === definition.id ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)] text-[var(--menu-text)]" : "border-transparent text-[var(--menu-muted)] hover:bg-[var(--menu-hover)]"}`}
               >
                 <Icon className={`h-4 w-4 stroke-[1.5] ${definition.id === "changes" && (hasConflicts || hasActiveOperation) ? "text-[var(--color-warning)]" : ""}`} />
               </button>

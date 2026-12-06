@@ -26,6 +26,7 @@ import { useExclusiveMenu } from "../../lib/exclusive-menu";
 import { formatRelativeTime } from "../../lib/format";
 import { LoadingSpinner } from "../common/LoadingSpinner";
 import { useAppDialog } from "../common/AppDialogProvider";
+import { RepositoryOpenStatus } from "../common/NoticeCenter";
 import { getShortcutBinding } from "../../lib/shortcuts";
 import { AppChrome } from "../layout/AppChrome";
 import { AppSidebar, useAppChromeSlots } from "../layout/AppSidebar";
@@ -376,7 +377,7 @@ export function RepositoryWelcome() {
                         disabled={!path.trim() || actionPending}
                         className="giteye-btn giteye-btn-primary shrink-0 disabled:cursor-not-allowed disabled:opacity-45"
                       >
-                        {openMutation.isPending ? "Opening…" : "Open"}
+                        Open
                       </button>
                     </div>
                     <p className="text-xs text-[var(--color-text-muted)]">Press Enter to open. Not a Git repository yet? Choose New repo instead.</p>
@@ -576,6 +577,7 @@ export function RepositoryWelcome() {
                 <span className="truncate">No repository open</span>
               )}
             </span>
+            <RepositoryOpenStatus />
             <span className="flex shrink-0 items-center gap-3">
               {activeRepoInfo && (
                 <span className="giteye-chip" data-tone={activeRepoInfo.isClean ? "success" : "warning"}>

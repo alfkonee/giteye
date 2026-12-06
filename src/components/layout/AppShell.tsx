@@ -7,6 +7,7 @@ import { useAppStore } from "../../stores/app-store";
 import { useConflictStore } from "../../stores/conflict-store";
 import { useJobStore, isTerminalStatus } from "../../stores/job-store";
 import { ErrorCallout } from "../common/ErrorCallout";
+import { RepositoryOpenStatus } from "../common/NoticeCenter";
 import { useQuery } from "@tanstack/react-query";
 import { gitQueries } from "../../lib/git-data";
 import { formatAppError } from "../../lib/app-error";
@@ -165,6 +166,7 @@ function StatusBar({
         </button>
       ) : null}
       <CommandLogStatusButton />
+      <RepositoryOpenStatus />
       <span className="giteye-status-optional ml-auto truncate px-1 capitalize text-[var(--color-text-subtle)]">
         {getViewDefinition(activeView).label}
       </span>

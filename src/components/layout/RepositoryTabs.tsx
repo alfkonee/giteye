@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { Circle, GitBranch, Loader2, TerminalSquare, X } from "lucide-react";
+import { Circle, Loader2, TerminalSquare, X } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { gitQueries } from "../../lib/git-data";
 import { useAppStore } from "../../stores/app-store";
@@ -47,22 +47,20 @@ export function RepositoryTabs({ collapsed = false }: { collapsed?: boolean }) {
     <nav
       aria-label="Open repositories"
       className={cn(
-        "giteye-repository-dock mt-auto flex max-h-[min(40vh,360px)] min-h-0 shrink flex-col border-t border-[var(--menu-line)]",
-        collapsed ? "w-full px-1 py-2" : "px-2 py-2",
+        "giteye-repository-dock mt-auto flex max-h-[min(24vh,10rem)] min-h-0 shrink flex-col border-t border-[var(--menu-line)] py-1",
+        collapsed ? "w-full px-1" : "px-2",
       )}
     >
       {!collapsed && (
-        <div className="mb-2 shrink-0">
-          <SidebarSection
-            title="Open repositories"
-            count={openRepoPaths.length}
-            expanded={repositoriesExpanded}
-            onToggle={toggleRepositories}
-          />
-        </div>
+        <SidebarSection
+          title="Open repositories"
+          count={openRepoPaths.length}
+          expanded={repositoriesExpanded}
+          onToggle={toggleRepositories}
+        />
       )}
       {(collapsed || repositoriesExpanded) && (
-        <div className="min-h-0 space-y-1 overflow-y-auto overscroll-contain">
+        <div className="min-h-0 space-y-0.5 overflow-y-auto overscroll-contain">
         {openRepoPaths.map((repoPath, index) => {
           const snapshot = snapshotQueries[index]?.data;
           const repoInfo = snapshot?.repositoryInfo;
@@ -77,8 +75,8 @@ export function RepositoryTabs({ collapsed = false }: { collapsed?: boolean }) {
             <div
               key={repoPath}
               className={cn(
-                "group flex min-w-0 rounded-md border text-left text-xs transition-colors",
-                collapsed ? "flex-col items-stretch" : "items-center",
+                "flex min-w-0 rounded-md border text-left text-xs transition-colors",
+                collapsed ? "items-stretch" : "min-h-[var(--size-ref-row)] items-center",
                 isActive
                   ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)] text-[var(--menu-text)]"
                   : "border-transparent text-[var(--menu-text)] hover:bg-[var(--menu-hover)]",
@@ -93,14 +91,14 @@ export function RepositoryTabs({ collapsed = false }: { collapsed?: boolean }) {
                 aria-label={`Switch to ${description}`}
                 title={description}
                 className={cn(
-                  "flex min-w-0 flex-1 items-center gap-2 rounded-md text-left focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]",
-                  collapsed ? "relative h-8 justify-center" : "h-8 px-2",
+                  "flex min-w-0 flex-1 items-center gap-1.5 rounded-md text-left focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]",
+                  collapsed ? "justify-center" : "h-6 px-1",
                 )}
               >
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "relative flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[var(--menu-hover)] text-[10px] font-medium uppercase text-[var(--menu-muted)]",
+                    "relative flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[var(--menu-hover)] text-[10px] font-medium uppercase text-[var(--menu-muted)]",
                     isActive && "text-[var(--menu-text)]",
                   )}
                 >
@@ -113,30 +111,17 @@ export function RepositoryTabs({ collapsed = false }: { collapsed?: boolean }) {
                   ) : null}
                 </span>
                 {!collapsed ? (
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate font-medium">{repoName}</span>
-                    <span className="sr-only">{repoPath}</span>
-                    <span className="flex min-w-0 max-w-[45%] items-center gap-1 text-[10px] text-[var(--menu-muted)]">
-                      {branchName ? (
-                        <>
-                          <GitBranch className="h-3 w-3 shrink-0" />
-                          <span className="truncate">{branchName}</span>
-                          <span aria-hidden="true">·</span>
-                        </>
-                      ) : null}
-                      <span className={cn("shrink-0", repoInfo && !repoInfo.isClean && "text-[var(--color-warning)]")}>{status}</span>
-                    </span>
-                  </span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{repoName}</span>
                 ) : null}
               </button>
-              <div className={cn("flex shrink-0 items-center", collapsed ? "justify-center pb-1" : "pr-1")}>
+              <div className={cn("flex shrink-0 items-center", collapsed ? "flex-col" : "pr-0.5")}>
                 <button
                   type="button"
                   onClick={() => openCommandLog(repoPath)}
                   aria-label={`Open command log for ${repoName} · ${repoPath}${runningJobCount > 0 ? ` · ${runningJobCount} running` : ""}`}
                   title={`Command log · ${repoPath}${runningJobCount > 0 ? ` · ${runningJobCount} running` : ""}`}
                   className={cn(
-                    "flex items-center justify-center gap-0.5 rounded text-[9px] hover:bg-[var(--menu-hover)] focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]",
+                    "flex items-center justify-center gap-0.5 rounded text-[9px] hover:bg-[var(--menu-hover)] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]",
                     collapsed ? "h-5 min-w-4" : "h-6 min-w-6 px-1",
                     runningJobCount > 0 ? "text-[var(--menu-text)]" : "text-[var(--menu-muted)]",
                   )}
@@ -150,7 +135,7 @@ export function RepositoryTabs({ collapsed = false }: { collapsed?: boolean }) {
                   aria-label={`Close ${repoName} · ${repoPath}`}
                   title={`Close ${repoPath}`}
                   className={cn(
-                    "flex items-center justify-center rounded text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)] focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]",
+                    "flex items-center justify-center rounded text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]",
                     collapsed ? "h-5 w-4" : "h-6 w-6",
                   )}
                 >

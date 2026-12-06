@@ -74,8 +74,9 @@ function StalenessChip({ date, label }: { date?: string | null; label: string })
   );
 }
 
-interface BranchCardProps {
+interface BranchRefProps {
   branch: Branch;
+  viewMode: BranchViewMode;
   trackedBy?: string | null;
   activationTitle: string;
   activationPending?: boolean;
@@ -87,8 +88,9 @@ interface BranchCardProps {
 }
 
 /** Both layouts share ref identity, tracking details, and the same safe actions. */
-function BranchCard({
+function BranchRef({
   branch,
+  viewMode,
   trackedBy,
   activationTitle,
   activationPending,
@@ -97,40 +99,122 @@ function BranchCard({
   onMerge,
   onPush,
   onDelete,
-}: BranchCardProps) {
-  const ahead = branch.ahead ?? 0;
-  const behind = branch.behind ?? 0;
+}: BranchRefProps) {
+  const { ahead, behind } = branch;
+  const rowProps = {
+    className: cn("branch-ref", branch.isCurrent && "branch-ref-current"),
+    "aria-label": `${branch.shortName}${branch.isCurrent ? ", current branch" : ""}`,
+    onDoubleClick: () => { if (!activationPending) onActivate(); },
+    onContextMenu: (event: MouseEvent) => onContextMenu(event, branch),
+  };
+  const identity = (
+    <div className="branch-ref-identity">
+      <GitBranch className="branch-ref-icon" aria-hidden="true" />
+      <span className="branch-ref-name" title={`${branch.shortName} · ${activationTitle}`}>
+        {branch.shortName}
+      </span>
+      {branch.isCurrent && (
+        <span className="branch-ref-current-label"><Check aria-hidden="true" /> <span>Current</span></span>
+      )}
+      {viewMode === "grid" && <StalenessChip date={branch.lastCommitDate} label="Last commit" />}
+    </div>
+  );
+  const upstream = (
+    <span className="branch-ref-upstream" title={branch.upstream ?? trackedBy ?? undefined}>
+      {branch.isRemote
+        ? trackedBy ? `Tracked by ${trackedBy}` : "No local tracking branch"
+        : branch.upstream ? `Tracks ${branch.upstream}` : "No upstream"}
+    </span>
+  );
+  const divergence = branch.upstream && (
+    <span className="branch-ref-divergence">
+      {ahead === null && behind === null ? (
+        <span>Comparison unavailable</span>
+      ) : (
+        <>
+          {ahead !== null && ahead > 0 && <span><ArrowUp aria-hidden="true" />{ahead} ahead</span>}
+          {behind !== null && behind > 0 && <span><ArrowDown aria-hidden="true" />{behind} behind</span>}
+          {!ahead && !behind && <span>In sync</span>}
+        </>
+      )}
+    </span>
+  );
+  const actions = (
+    <div className="branch-ref-actions" onDoubleClick={(event) => event.stopPropagation()}>
+      {!branch.isCurrent && (
+        <button type="button" onClick={onActivate} disabled={activationPending} title={activationTitle} aria-label={activationTitle}>
+          <ArrowRight aria-hidden="true" />
+        </button>
+      )}
+      {onMerge && (
+        <button type="button" onClick={onMerge} disabled={activationPending} title={`Merge ${branch.shortName} into current branch`} aria-label={`Merge ${branch.shortName} into current branch`}>
+          <GitMerge aria-hidden="true" />
+        </button>
+      )}
+      {onPush && (
+        <button type="button" onClick={onPush} disabled={activationPending} title={`Push ${branch.shortName}`} aria-label={`Push ${branch.shortName}`}>
+          <UploadCloud aria-hidden="true" />
+        </button>
+      )}
+      {onDelete && (
+        <button type="button" className="branch-ref-delete" onClick={onDelete} disabled={activationPending} title={`Delete ${branch.isRemote ? "remote" : "local"} branch ${branch.shortName}`} aria-label={`Delete ${branch.isRemote ? "remote" : "local"} branch ${branch.shortName}`}>
+          <Trash2 aria-hidden="true" />
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={(event) => onContextMenu(event, branch)}
+        aria-label={`Actions for ${branch.shortName}`}
+        title={`Actions for ${branch.shortName}`}
+        aria-haspopup="menu"
+      >
+        <MoreHorizontal aria-hidden="true" />
+      </button>
+    </div>
+  );
+
+  if (viewMode === "list") {
+    const hasCommitDetails = branch.lastCommitSubject || branch.lastCommitAuthor || branch.lastCommitDate;
+    return (
+      <div {...rowProps} role="row">
+        <div className="branch-ref-list-branch" role="rowheader">{identity}</div>
+        <div className="branch-ref-list-commit" role="cell">
+          <span className="branch-ref-list-label" aria-hidden="true">Latest commit</span>
+          {hasCommitDetails ? (
+            <>
+              <p className={cn("branch-ref-subject", !branch.lastCommitSubject && "branch-ref-empty")} title={branch.lastCommitSubject ?? undefined}>
+                {branch.lastCommitSubject || "No commit subject"}
+              </p>
+              <div className="branch-ref-list-commit-meta">
+                {branch.lastCommitAuthor && (
+                  <span className="branch-ref-author" title={branch.lastCommitAuthor}>{branch.lastCommitAuthor}</span>
+                )}
+                <StalenessChip date={branch.lastCommitDate} label="Last commit" />
+              </div>
+            </>
+          ) : (
+            <span className="branch-ref-empty">Commit details unavailable</span>
+          )}
+        </div>
+        <div className="branch-ref-list-upstream" role="cell">
+          <span className="branch-ref-list-label" aria-hidden="true">Upstream</span>
+          {upstream}
+        </div>
+        <div className="branch-ref-list-divergence" role="cell">
+          <span className="branch-ref-list-label" aria-hidden="true">Ahead / behind</span>
+          {divergence || <span className="branch-ref-empty">{branch.isRemote ? "Not applicable" : "Not tracked"}</span>}
+        </div>
+        <div className="branch-ref-list-actions" role="cell">{actions}</div>
+      </div>
+    );
+  }
 
   return (
-    <article
-      className={cn("branch-ref", branch.isCurrent && "branch-ref-current")}
-      onDoubleClick={() => { if (!activationPending) onActivate(); }}
-      onContextMenu={(event) => onContextMenu(event, branch)}
-      aria-label={`${branch.shortName}${branch.isCurrent ? ", current branch" : ""}`}
-    >
-      <div className="branch-ref-identity">
-        <GitBranch className="branch-ref-icon" aria-hidden="true" />
-        <span className="branch-ref-name" title={`${branch.shortName} · ${activationTitle}`}>
-          {branch.shortName}
-        </span>
-        {branch.isCurrent && (
-          <span className="branch-ref-current-label"><Check aria-hidden="true" /> Current</span>
-        )}
-        <StalenessChip date={branch.lastCommitDate} label="Last commit" />
-      </div>
+    <article {...rowProps}>
+      {identity}
       <div className="branch-ref-tracking">
-        <span className="branch-ref-upstream" title={branch.upstream ?? trackedBy ?? undefined}>
-          {branch.isRemote
-            ? trackedBy ? `Tracked by ${trackedBy}` : "No local tracking branch"
-            : branch.upstream ? `Tracks ${branch.upstream}` : "No upstream"}
-        </span>
-        {branch.upstream && (
-          <span className="branch-ref-divergence">
-            {ahead > 0 && <span><ArrowUp aria-hidden="true" />{ahead} ahead</span>}
-            {behind > 0 && <span><ArrowDown aria-hidden="true" />{behind} behind</span>}
-            {ahead === 0 && behind === 0 && <span>In sync</span>}
-          </span>
-        )}
+        {upstream}
+        {divergence}
       </div>
       {branch.lastCommitSubject && (
         <p className="branch-ref-subject" title={branch.lastCommitSubject}>{branch.lastCommitSubject}</p>
@@ -142,37 +226,7 @@ function BranchCard({
             !branch.isRemote && branch.createdAt ? `created ${formatRelativeTime(branch.createdAt)}` : null,
           ].filter(Boolean).join(" · ")}
         </span>
-        <div className="branch-ref-actions" onDoubleClick={(event) => event.stopPropagation()}>
-          {!branch.isCurrent && (
-            <button type="button" onClick={onActivate} disabled={activationPending} title={activationTitle} aria-label={activationTitle}>
-              <ArrowRight aria-hidden="true" />
-            </button>
-          )}
-          {onMerge && (
-            <button type="button" onClick={onMerge} disabled={activationPending} title={`Merge ${branch.shortName} into current branch`} aria-label={`Merge ${branch.shortName} into current branch`}>
-              <GitMerge aria-hidden="true" />
-            </button>
-          )}
-          {onPush && (
-            <button type="button" onClick={onPush} disabled={activationPending} title={`Push ${branch.shortName}`} aria-label={`Push ${branch.shortName}`}>
-              <UploadCloud aria-hidden="true" />
-            </button>
-          )}
-          {onDelete && (
-            <button type="button" className="branch-ref-delete" onClick={onDelete} disabled={activationPending} title={`Delete ${branch.isRemote ? "remote" : "local"} branch ${branch.shortName}`} aria-label={`Delete ${branch.isRemote ? "remote" : "local"} branch ${branch.shortName}`}>
-              <Trash2 aria-hidden="true" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={(event) => onContextMenu(event, branch)}
-            aria-label={`Actions for ${branch.shortName}`}
-            title={`Actions for ${branch.shortName}`}
-            aria-haspopup="menu"
-          >
-            <MoreHorizontal aria-hidden="true" />
-          </button>
-        </div>
+        {actions}
       </div>
     </article>
   );
@@ -459,11 +513,25 @@ export function BranchList() {
             {refs.length === 0 ? (
               <p className="branch-group-empty">No {label.toLowerCase()} branches.</p>
             ) : (
-              <div className={cn("branch-refs", viewMode === "grid" ? "branch-refs-grid" : "branch-refs-list")}>
+              <div
+                className={cn("branch-refs", viewMode === "grid" ? "branch-refs-grid" : "branch-refs-list")}
+                role={viewMode === "list" ? "table" : undefined}
+                aria-label={viewMode === "list" ? `${label} branch details` : undefined}
+              >
+                {viewMode === "list" && (
+                  <div className="branch-ref-list-header" role="row">
+                    <span role="columnheader">Branch</span>
+                    <span role="columnheader">Latest commit</span>
+                    <span role="columnheader">Upstream</span>
+                    <span role="columnheader">Ahead / behind</span>
+                    <span role="columnheader">Actions</span>
+                  </div>
+                )}
                 {refs.map((branch) => (
-                  <BranchCard
+                  <BranchRef
                     key={branch.name}
                     branch={branch}
+                    viewMode={viewMode}
                     trackedBy={branch.isRemote ? trackedByLocal(branch) : undefined}
                     activationTitle={describeBranchActivation(branch, branches ?? [])}
                     activationPending={branchMutationPending}

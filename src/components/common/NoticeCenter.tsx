@@ -4,6 +4,31 @@ import { cn } from "../../lib/cn";
 import { useNoticeStore, type Notice, type OperationTranscriptEntry } from "../../stores/notice-store";
 import { useJobStore } from "../../stores/job-store";
 
+export function RepositoryOpenStatus() {
+  const notice = useNoticeStore((state) => state.repositoryOpenStatus);
+
+  return (
+    <span
+      role="status"
+      aria-atomic="true"
+      data-repository-open-status={notice?.status}
+      title={notice?.repoPath ?? undefined}
+      className="flex min-w-0 max-w-64 items-center gap-1"
+    >
+      {notice && (
+        <>
+          {notice.status === "pending" ? (
+            <Loader2 aria-hidden="true" className="h-3 w-3 shrink-0 motion-safe:animate-spin" />
+          ) : (
+            <CheckCircle2 aria-hidden="true" className="h-3 w-3 shrink-0" />
+          )}
+          <span className="truncate">{notice.detail}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 export function NoticeCenter() {
   const notices = useNoticeStore((state) => state.notices);
   const dismissNotice = useNoticeStore((state) => state.dismissNotice);

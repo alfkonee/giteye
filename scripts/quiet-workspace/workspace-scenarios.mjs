@@ -2,7 +2,7 @@ const history = '[data-scenario="history"]';
 const graphRow = (subject) => `${history} [role="row"][aria-label$=": ${subject}"]`;
 const fileList = (side) => `.giteye-working-files:has(button[aria-label$=" ${side}"])`;
 const fileRow = (path, side) => `.giteye-file-row[aria-label="${path}, ${side}"]`;
-const localBranch = (ref) => `[aria-label="Local branches"] article[aria-label="${ref}"]`;
+const localBranch = (label) => `[aria-label="Local branches"] .branch-ref[aria-label="${label}"]`;
 const branchMenu = (ref) => `[role="menu"][aria-label="Branch actions for ${ref}"]`;
 const dialog = (id) => `[role="dialog"][aria-labelledby="${id}-title"]`;
 const prompt = dialog("app-dialog");
@@ -334,7 +334,7 @@ export const scenarios = [
       await checkButton(ctx, sw, "Move changes and switch");
       await cancel(ctx, sw);
       await ctx.assert({ selector: sw, count: 0 });
-      await ctx.assert({ selector: '[aria-label="Local branches"] article[aria-label="main, current branch"]' });
+      await ctx.assert({ selector: localBranch("main, current branch") });
     },
   },
   {
@@ -424,7 +424,7 @@ export const scenarios = [
       await cancel(ctx, remove);
       await ctx.assert({ selector: remove, count: 0 });
       await ctx.assert({ selector: localBranch(name) });
-      await ctx.assert({ selector: `[aria-label="Remote branches"] article[aria-label="origin/${name}"]` });
+      await ctx.assert({ selector: `[aria-label="Remote branches"] .branch-ref[aria-label="origin/${name}"]` });
     },
   },
 ];

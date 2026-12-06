@@ -75,7 +75,7 @@
 .branch-create-toggle { padding-inline: 8px; font-size: 12px; }
 .branch-create-form { display: flex; flex-wrap: wrap; gap: 8px; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border-muted); }
 .branch-create-form input { flex: 1 1 180px; min-width: 0; }
-.branch-browser-content { flex: 1; min-height: 0; overflow: auto; padding: var(--space-2) var(--space-4); }
+.branch-browser-content { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: var(--space-2) var(--space-4); }
 .branch-ref-group + .branch-ref-group { margin-top: var(--space-4); }
 
 .branch-group-heading {
@@ -131,12 +131,37 @@
 .branch-refs-grid .branch-ref-identity { flex-wrap: wrap; }
 .branch-refs-grid .branch-ref-name { flex-basis: calc(100% - 30px); }
 .branch-refs-grid .branch-ref-age { margin-left: auto; }
-.branch-refs-list .branch-ref { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
-.branch-refs-list .branch-ref-identity { grid-column: 1; }
-.branch-refs-list .branch-ref-tracking { grid-column: 1; margin-left: 22px; }
-.branch-refs-list .branch-ref-footer { grid-column: 2; grid-row: 1 / 3; }
-.branch-refs-list .branch-ref-subject,
-.branch-refs-list .branch-ref-author { display: none; }
+.branch-refs-list {
+  --branch-list-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .85fr) calc(5 * 28px + 4 * 2px);
+}
+
+.branch-refs-list .branch-ref,
+.branch-ref-list-header {
+  display: grid;
+  grid-template-columns: var(--branch-list-columns);
+  align-items: center;
+  column-gap: 12px;
+  padding-inline: 10px;
+}
+
+.branch-ref-list-header {
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--color-border-muted);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.branch-ref-list-header > :last-child { text-align: right; }
+.branch-refs-list .branch-ref > * { min-width: 0; }
+.branch-ref-list-commit-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.branch-ref-list-upstream { color: var(--color-text-secondary); font-size: 11px; }
+.branch-ref-list-upstream .branch-ref-upstream { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branch-ref-list-divergence { font-size: 11px; }
+.branch-refs-list .branch-ref-divergence { gap: 2px 8px; }
+.branch-ref-list-actions .branch-ref-actions { justify-content: flex-end; }
+.branch-ref-empty { color: var(--color-text-muted); font-size: 11px; }
+.branch-ref-list-label { display: none; }
 .branch-refs-list .branch-ref + .branch-ref { border-top: 1px solid var(--color-border-muted); }
 
 .branch-tag-row { display: flex; width: 100%; align-items: center; gap: 8px; min-height: var(--size-ref-row); padding: 3px 10px; border-radius: 4px; text-align: left; font-size: 12px; color: var(--color-text-secondary); }
@@ -149,12 +174,47 @@
 .branch-browser button:focus-visible,
 .branch-browser input:focus-visible { outline: 2px solid var(--menu-selected-line); outline-offset: 2px; }
 
+@container (max-width: 720px) {
+  .branch-refs-list .branch-ref-current-label > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container (max-width: 600px) {
+  .branch-ref-list-header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .branch-refs-list .branch-ref {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "branch actions" "commit commit" "upstream divergence";
+    gap: 6px 12px;
+  }
+
+  .branch-ref-list-branch { grid-area: branch; }
+  .branch-ref-list-commit { grid-area: commit; }
+  .branch-ref-list-upstream { grid-area: upstream; }
+  .branch-ref-list-divergence { grid-area: divergence; }
+  .branch-ref-list-actions { grid-area: actions; }
+  .branch-ref-list-actions .branch-ref-actions { flex-wrap: wrap; }
+  .branch-ref-list-upstream,
+  .branch-ref-list-divergence { align-self: start; }
+  .branch-ref-list-label { display: block; color: var(--color-text-muted); font-size: 10px; }
+}
+
 @container (max-width: 540px) {
   .branch-browser-header { align-items: flex-start; }
   .branch-browser-tools { gap: 4px; }
-  .branch-refs-list .branch-ref { grid-template-columns: minmax(0, 1fr); }
-  .branch-refs-list .branch-ref-footer { grid-column: 1; grid-row: auto; }
-  .branch-refs-list .branch-ref-identity { flex-wrap: wrap; }
-  .branch-refs-list .branch-ref-name { flex-basis: calc(100% - 30px); }
-  .branch-refs-list .branch-ref-age { margin-left: auto; }
 }
