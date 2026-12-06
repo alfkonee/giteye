@@ -37,7 +37,7 @@ export function NoticeCenter() {
     <aside
       aria-live="polite"
       aria-label="Action notices"
-      className="pointer-events-none fixed bottom-12 right-3 z-[80] flex w-[400px] max-w-[calc(100vw-1.5rem)] flex-col gap-2"
+      className="pointer-events-none fixed bottom-[calc(var(--size-statusbar)+var(--space-3))] right-3 z-[80] flex max-h-[calc(100vh-var(--size-statusbar)-2rem)] w-[400px] max-w-[calc(100vw-1.5rem)] flex-col gap-[var(--space-2)] overflow-y-auto"
     >
       {transcriptOpen && (
         <OperationTranscriptPanel
@@ -62,8 +62,9 @@ function NoticeCard({ notice, now, onDismiss }: { notice: Notice; now: number; o
 
   return (
     <div
+      data-notice-status={notice.status}
       className={cn(
-        "giteye-banner pointer-events-auto overflow-hidden rounded-[var(--radius-panel)] border bg-[var(--color-bg-secondary)]/95 shadow-[var(--shadow-elevated)] backdrop-blur-md",
+        "giteye-banner pointer-events-auto shrink-0 overflow-hidden rounded-[var(--radius-panel)] border bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)]",
         notice.status === "error"
           ? "border-[var(--color-danger)]/45"
           : notice.status === "success"
@@ -71,7 +72,7 @@ function NoticeCard({ notice, now, onDismiss }: { notice: Notice; now: number; o
             : "border-[var(--color-border)]",
       )}
     >
-      <div className="flex gap-3 px-3 py-3">
+      <div className="flex gap-[var(--space-3)] p-[var(--space-3)]">
         <span
           className={cn(
             "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border",
@@ -123,8 +124,9 @@ function NoticeCard({ notice, now, onDismiss }: { notice: Notice; now: number; o
             </button>
           </div>
 
-          <div className="mt-2 flex items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
+          <div className="mt-2 flex items-center gap-2 text-[10px] text-[var(--color-text-muted)]">
             <span>{notice.category}</span>
+            <span>{notice.status}</span>
             <span className="h-1 w-1 rounded-full bg-[var(--color-border)]" />
             <span>{elapsedLabel(elapsedSeconds)}</span>
           </div>
@@ -152,8 +154,8 @@ function OperationTranscriptPanel({
   onClear: () => void;
 }) {
   return (
-    <section className="giteye-banner pointer-events-auto overflow-hidden rounded-[var(--radius-panel)] border border-[var(--color-border)] bg-[var(--color-bg-secondary)]/95 shadow-[var(--shadow-elevated)] backdrop-blur-md">
-      <header className="giteye-panel-header border-b border-[var(--color-border-muted)] px-3 py-2">
+    <section aria-label="Operation transcript" data-scenario="operation-transcript" className="giteye-banner pointer-events-auto shrink-0 overflow-hidden rounded-[var(--radius-panel)] border border-[var(--menu-line)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)]">
+      <header className="giteye-panel-header min-h-[var(--size-panel-header)] border-b border-[var(--menu-line)] bg-[var(--menu-surface)] px-[var(--space-3)] py-[var(--space-table-cell)]">
         <History className="h-4 w-4 text-[var(--color-accent)]" />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold text-[var(--color-text-primary)]">Operation transcript</h2>
@@ -198,7 +200,7 @@ function TranscriptEntryRow({ entry, now }: { entry: OperationTranscriptEntry; n
   const ageSeconds = Math.max(0, Math.floor((now - entry.finishedAt) / 1_000));
 
   return (
-    <article className="border-b border-[var(--color-border-muted)] px-3 py-2 last:border-b-0">
+    <article data-operation-status={entry.status} className="border-b border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-2)] last:border-b-0">
       <div className="flex items-start gap-2">
         <span
           className={cn(
@@ -231,8 +233,9 @@ function TranscriptEntryRow({ entry, now }: { entry: OperationTranscriptEntry; n
               {entry.recoveryHint}
             </p>
           )}
-          <div className="mt-1 flex items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
+          <div className="mt-1 flex items-center gap-2 text-[10px] text-[var(--color-text-muted)]">
             <span>{entry.category}</span>
+            <span>{entry.status}</span>
             <span className="h-1 w-1 rounded-full bg-[var(--color-border)]" />
             <span>duration {elapsedLabel(elapsedSeconds)}</span>
           </div>

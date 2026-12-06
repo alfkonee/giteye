@@ -76,11 +76,11 @@ function bucketIcon(bucket: CheckBucket) {
 
 function SummaryCard({ label, value, tone }: { label: string; value: string | number; tone?: string }) {
   return (
-    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4 shadow-[var(--shadow-panel)]">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-text-muted)]">
+    <div className="min-w-0 border-r border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-2)] last:border-r-0">
+      <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-muted)]">
         {label}
       </div>
-      <div className={`mt-2 text-2xl font-semibold ${tone ?? "text-[var(--color-text-primary)]"}`}>
+      <div className={`mt-1 truncate text-sm font-semibold ${tone ?? "text-[var(--color-text-primary)]"}`}>
         {value}
       </div>
     </div>
@@ -100,7 +100,8 @@ function PullRequestButton({
     <button
       type="button"
       onClick={onSelect}
-      className={`w-full rounded-lg border p-3 text-left text-sm transition-colors ${
+      aria-pressed={selected}
+      className={`w-full rounded-md border px-[var(--space-3)] py-[var(--space-2)] text-left text-xs transition-colors ${
         selected
           ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)] text-[var(--color-text-primary)]"
           : "border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] hover:bg-[var(--color-bg-hover)]"
@@ -112,13 +113,13 @@ function PullRequestButton({
           {pr.isDraft ? "Draft" : stateLabel(pr.state)}
         </span>
       </div>
-      <div className="mt-2 line-clamp-2 font-medium text-[var(--color-text-primary)]">
+      <div className="mt-1 line-clamp-2 font-medium text-[var(--color-text-primary)]">
         {pr.title}
       </div>
-      <div className="mt-2 truncate text-xs text-[var(--color-text-muted)]">
+      <div className="mt-1 truncate font-mono text-[11px] text-[var(--color-text-muted)]">
         {pr.headRefName ?? "head unavailable"} → {pr.baseRefName ?? "base unavailable"}
       </div>
-      <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-[var(--color-text-secondary)]">
+      <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-[var(--color-text-secondary)]">
         <span>{pr.reviewDecision ?? "Review unknown"}</span>
         <span>·</span>
         <span>{pr.mergeStateStatus ?? "Merge unknown"}</span>
@@ -135,7 +136,7 @@ function CheckRow({ check }: { check: NormalizedCheckRun }) {
   };
 
   return (
-    <article className="grid grid-cols-[minmax(220px,1fr)_120px_120px_120px_36px] items-center gap-3 border-t border-[var(--color-border-muted)] px-4 py-3 text-sm first:border-t-0">
+    <article className="grid grid-cols-[minmax(160px,1fr)_100px_32px] items-center gap-[var(--space-3)] border-t border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-2)] text-xs first:border-t-0 xl:grid-cols-[minmax(180px,1fr)_100px_100px_80px_32px]">
       <div className="min-w-0">
         <div className="truncate font-medium text-[var(--color-text-primary)]">
           {check.name}
@@ -143,15 +144,18 @@ function CheckRow({ check }: { check: NormalizedCheckRun }) {
         <div className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--color-text-muted)]">
           {check.event ? <span>{stateLabel(check.event)}</span> : null}
           {check.description ? <span className="truncate">{check.description}</span> : null}
+          <span className="xl:hidden">
+            {stateLabel(check.state ?? check.conclusion)} · {formatCheckDuration(check.durationMs)}
+          </span>
         </div>
       </div>
       <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${bucketTone(check.bucket)}`}>
         {bucketIcon(check.bucket)} {check.bucketLabel}
       </span>
-      <span className="text-xs text-[var(--color-text-secondary)]">
+      <span className="hidden text-xs text-[var(--color-text-secondary)] xl:block">
         {stateLabel(check.state ?? check.conclusion)}
       </span>
-      <span className="text-xs text-[var(--color-text-muted)]">
+      <span className="hidden text-xs text-[var(--color-text-muted)] xl:block">
         {formatCheckDuration(check.durationMs)}
       </span>
       <Button
@@ -238,7 +242,7 @@ export function CiStatusView() {
 
   if (overviewQuery.error) {
     return (
-      <div className="h-full overflow-auto bg-[var(--color-bg-primary)] p-6">
+      <div className="h-full overflow-auto bg-[var(--color-bg-primary)] p-[var(--space-page)]">
         <ErrorCallout message={`GitHub CI metadata unavailable: ${formatAppError(overviewQuery.error)}`} />
       </div>
     );
@@ -265,18 +269,18 @@ export function CiStatusView() {
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]">
-      <header className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-5 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-[var(--space-3)] border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-[var(--space-4)] py-[var(--space-2)]">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="grid h-9 w-9 place-items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-success)]">
+          <div className="grid h-8 w-8 place-items-center rounded-md border border-[var(--color-border)] text-[var(--color-text-secondary)]">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+            <h1 className="flex items-center gap-2 text-sm font-semibold tracking-tight">
               CI Status <span className="text-[var(--color-text-muted)]">/</span>
               <span className="truncate text-sm font-medium text-[var(--color-text-secondary)]">
                 {providerLabel}
               </span>
-            </div>
+            </h1>
             <div className="text-xs text-[var(--color-text-muted)]">
               Live GitHub checks for {checkSource}; only the selected PR fetches detailed checks.
             </div>
@@ -294,9 +298,9 @@ export function CiStatusView() {
         </Button>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-auto p-3 lg:grid-cols-[320px_minmax(0,1fr)] lg:overflow-hidden">
-        <aside className="flex min-h-0 flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
-          <div className="border-b border-[var(--color-border-muted)] p-4">
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-auto lg:grid-cols-[260px_minmax(0,1fr)] lg:overflow-hidden">
+        <aside aria-label="Pull request selection" className="flex min-h-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+          <div className="border-b border-[var(--color-border-muted)] p-[var(--space-3)]">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <GitPullRequest className="h-4 w-4" /> Pull requests
             </div>
@@ -304,7 +308,7 @@ export function CiStatusView() {
               Select one PR to load its check suite without fetching every PR diff.
             </p>
           </div>
-          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+          <div className="min-h-0 flex-1 space-y-[var(--space-2)] overflow-y-auto p-[var(--space-2)]">
             {pullRequests.length > 0 ? (
               pullRequests.map((pr) => (
                 <PullRequestButton
@@ -325,8 +329,8 @@ export function CiStatusView() {
           </div>
         </aside>
 
-        <main className="flex min-h-0 flex-col gap-3 overflow-hidden">
-          <section className="grid grid-cols-5 gap-3">
+        <main className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+          <section aria-label="Check summary" className="grid grid-cols-5 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
             <SummaryCard label="Total" value={visibleSummary.total} />
             <SummaryCard label="Passing" value={visibleSummary.passing} tone="text-[var(--color-success)]" />
             <SummaryCard label="Blocking" value={visibleSummary.blocking} tone={visibleSummary.blocking > 0 ? "text-[var(--color-danger)]" : "text-[var(--color-success)]"} />
@@ -334,8 +338,8 @@ export function CiStatusView() {
             <SummaryCard label="Result" value={visibleSummary.label} tone={bucketTone(visibleSummary.conclusion === "passing" ? "pass" : visibleSummary.conclusion === "failing" ? "fail" : visibleSummary.conclusion === "pending" ? "pending" : "unknown")} />
           </section>
 
-          <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-muted)] p-4">
+          <section className="flex min-h-0 flex-1 flex-col bg-[var(--color-bg-secondary)]">
+            <div className="flex flex-wrap items-center justify-between gap-[var(--space-3)] border-b border-[var(--color-border-muted)] p-[var(--space-3)]">
               <div>
                 <h3 className="font-semibold">Check runs</h3>
                 <p className="mt-1 text-xs text-[var(--color-text-muted)]">
@@ -351,11 +355,12 @@ export function CiStatusView() {
                     value={checkFilter}
                     onChange={(event) => setCheckFilter(event.target.value)}
                     placeholder="Filter checks"
-                    className="h-9 w-56 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] pl-8 pr-3 text-sm text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)]"
+                    aria-label="Filter checks"
+                    className="giteye-input h-[var(--size-control)] w-48 pl-8"
                   />
                 </label>
                 <Select
-                  className="h-9 rounded-lg border-[var(--color-border)] bg-[var(--color-bg-primary)] text-sm"
+                  className="h-[var(--size-control)] rounded-md border-[var(--color-border)] bg-[var(--color-bg-primary)] text-xs"
                   ariaLabel="Filter checks by result"
                   value={bucketFilter}
                   onValueChange={(value) => setBucketFilter(value as CheckBucket | "all")}
@@ -364,7 +369,7 @@ export function CiStatusView() {
               </div>
             </div>
 
-            <div className="min-h-0 max-h-[calc(100vh-290px)] overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-auto">
               {loadingChecks ? (
                 <div className="flex items-center gap-3 p-6 text-sm text-[var(--color-text-secondary)]">
                   <LoadingSpinner size="sm" /> Loading checks for {checkSource}…
@@ -376,7 +381,7 @@ export function CiStatusView() {
               ) : workflowGroups.length > 0 ? (
                 workflowGroups.map((group) => (
                   <section key={group.workflow} className="border-b border-[var(--color-border-muted)] last:border-b-0">
-                    <div className="flex items-center justify-between bg-[var(--color-bg-tertiary)] px-4 py-2 text-xs">
+                    <div className="flex items-center justify-between bg-[var(--color-bg-tertiary)] px-[var(--space-3)] py-[var(--space-2)] text-xs">
                       <div className="flex items-center gap-2 font-semibold text-[var(--color-text-primary)]">
                         <ShieldCheck className={`h-4 w-4 ${bucketTone(group.summary.conclusion === "passing" ? "pass" : group.summary.conclusion === "failing" ? "fail" : group.summary.conclusion === "pending" ? "pending" : "unknown")}`} />
                         {group.workflow}

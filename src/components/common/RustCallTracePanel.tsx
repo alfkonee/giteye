@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Circle, Download, Pause, Play, TerminalSquare, Trash2, X } from "lucide-react";
 import { cn } from "../../lib/cn";
+import { useCompactDensity } from "../../lib/density";
 import {
   clearInvokeTraces,
   getInvokeTraces,
@@ -18,9 +19,9 @@ import {
 import { useShortcut } from "../../lib/shortcuts";
 import { Button, Select } from "../ui";
 
-const TRACE_ROW_HEIGHT = 30;
-
 export function RustCallTracePanel() {
+  const compact = useCompactDensity();
+  const rowHeight = compact ? 24 : 30;
   const traces = useSyncExternalStore(subscribeInvokeTraces, getInvokeTraces, getInvokeTraces);
   const [open, setOpen] = useState(false);
   const [recording, setRecording] = useState(isInvokeTraceRecording);
@@ -64,18 +65,23 @@ export function RustCallTracePanel() {
   const virtualizer = useVirtualizer({
     count: visibleTraces.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => TRACE_ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: 12,
   });
+
+  useEffect(() => {
+    virtualizer.measure();
+  }, [rowHeight, virtualizer]);
 
   if (!open) return null;
 
   return (
     <section
-      className="fixed inset-x-0 top-0 z-[120] flex h-[min(52vh,520px)] flex-col border-b-2 border-[var(--color-accent)]/50 bg-[var(--color-bg-secondary)]/98 shadow-[var(--shadow-elevated)] backdrop-blur-md"
+      className="fixed inset-x-0 top-0 z-[120] flex h-[min(60vh,560px)] flex-col border-b border-[var(--menu-line)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)]"
       aria-label="Application trace"
+      data-scenario="application-trace"
     >
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--color-border-muted)] px-3">
+      <header className="flex min-h-[var(--size-panel-header)] shrink-0 flex-wrap items-center gap-2 border-b border-[var(--menu-line)] bg-[var(--menu-surface)] px-[var(--space-3)] py-[var(--space-table-cell)]">
         <TerminalSquare className="h-4 w-4 text-[var(--color-accent)]" />
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">Application trace</h2>
@@ -87,6 +93,7 @@ export function RustCallTracePanel() {
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
           placeholder="Filter traces…"
+          aria-label="Filter application traces"
           className="giteye-input ml-auto h-7 w-44 text-xs"
         />
         <Select
@@ -170,12 +177,12 @@ export function RustCallTracePanel() {
         </Button>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(560px,1fr)_minmax(320px,0.72fr)]">
-        <div className="flex min-h-0 flex-col border-r border-[var(--color-border-muted)]">
-          <div className="grid shrink-0 grid-cols-[82px_minmax(190px,1fr)_92px_92px_110px] border-b border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--color-text-secondary)]">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(240px,0.72fr)] overflow-auto">
+        <div className="flex min-h-0 min-w-0 flex-col overflow-x-auto border-r border-[var(--color-border-muted)]">
+          <div className="grid min-w-[530px] shrink-0 grid-cols-[72px_minmax(150px,1fr)_82px_82px_100px] border-b border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-3 py-[var(--space-table-cell)] text-[10px] font-medium text-[var(--color-text-secondary)]">
             <span>Kind</span><span>Command</span><span>Status</span><span>Duration</span><span>Started</span>
           </div>
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
+          <div ref={scrollRef} className="min-h-0 min-w-[530px] flex-1 overflow-auto">
             {visibleTraces.length === 0 ? (
               <div className="flex h-32 items-center justify-center text-xs text-[var(--color-text-muted)]">No application traces recorded.</div>
             ) : (
@@ -187,8 +194,10 @@ export function RustCallTracePanel() {
                       key={trace.id}
                       type="button"
                       onClick={() => setSelectedId(trace.id)}
+                      aria-pressed={selected?.id === trace.id}
+                      data-trace-kind={trace.kind}
                       className={cn(
-                        "absolute left-0 top-0 grid w-full grid-cols-[82px_minmax(190px,1fr)_92px_92px_110px] items-center border-b border-[var(--color-border-muted)]/70 px-3 text-left font-mono text-[11px] hover:bg-[var(--color-bg-hover)]",
+                        "absolute left-0 top-0 grid min-w-[530px] w-full grid-cols-[72px_minmax(150px,1fr)_82px_82px_100px] items-center border-b border-[var(--color-border-muted)] px-3 text-left font-mono text-[11px] hover:bg-[var(--color-bg-hover)]",
                         selected?.id === trace.id && "giteye-selected-row",
                       )}
                       style={{
@@ -221,7 +230,7 @@ function TraceDetails({ trace, clock }: { trace: InvokeTraceRecord | null; clock
   }
 
   return (
-    <div className="min-h-0 overflow-auto p-3">
+    <div className="min-h-0 overflow-auto p-[var(--space-3)]">
       <div className="flex items-center gap-2">
         <Circle className={cn("h-2.5 w-2.5 fill-current", statusDotClass(trace.status))} />
         <h3 className="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-[var(--color-text-primary)]">{trace.command}</h3>
@@ -240,7 +249,7 @@ function TraceDetails({ trace, clock }: { trace: InvokeTraceRecord | null; clock
 
 function TraceMetadata({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] p-2">
+    <div className="rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] p-[var(--space-2)]">
       <dt className="text-[9px] uppercase tracking-[0.12em] text-[var(--color-text-muted)]">{label}</dt>
       <dd className="mt-1 truncate font-mono text-[var(--color-text-secondary)]" title={value}>{value}</dd>
     </div>
@@ -251,7 +260,7 @@ function TraceBlock({ label, value, error = false }: { label: string; value: str
   return (
     <div className="mt-3">
       <div className="mb-1 text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]">{label}</div>
-      <pre className={cn("max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-console)] p-2 font-mono text-[11px] leading-5 text-[var(--color-text-secondary)]", error && "text-[var(--color-danger)]")}>{value}</pre>
+      <pre className={cn("max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-console)] p-[var(--space-2)] font-mono text-[11px] leading-[var(--size-diff-line)] text-[var(--color-text-secondary)]", error && "text-[var(--color-danger)]")}>{value}</pre>
     </div>
   );
 }

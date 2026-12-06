@@ -156,13 +156,14 @@ export function CommandLogConsole() {
 
   return (
     <section
-      className="giteye-quake-console fixed inset-x-0 top-0 z-[95] flex flex-col border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)]"
+      className="giteye-quake-console fixed inset-x-0 top-0 z-[95] flex flex-col border-b border-[var(--menu-line)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)]"
       data-state={open ? "open" : "closed"}
+      data-scenario="command-log"
       style={{ height }}
       aria-hidden={!open}
       aria-label="Command log console"
     >
-      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-2 py-1">
+      <header className="flex min-h-[var(--size-panel-header)] shrink-0 flex-wrap items-center gap-2 border-b border-[var(--menu-line)] bg-[var(--menu-surface)] px-[var(--space-3)] py-[var(--space-table-cell)]">
         <TerminalSquare className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
         <span className="text-[12px] font-semibold text-[var(--color-text-primary)]">
           Command log
@@ -228,7 +229,7 @@ export function CommandLogConsole() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-[260px] shrink-0 flex-col border-r border-[var(--color-border-muted)]">
+        <aside aria-label="Git jobs" className="flex w-[clamp(160px,27vw,260px)] shrink-0 flex-col border-r border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]">
           <div className="min-h-0 flex-1 overflow-y-auto">
             {filteredJobs.length === 0 ? (
               <div className="px-3 py-6 text-center text-[11px] text-[var(--color-text-muted)]">
@@ -240,9 +241,11 @@ export function CommandLogConsole() {
                   type="button"
                   key={job.jobId}
                   onClick={() => selectJob(job.jobId)}
+                  aria-pressed={selectedJob?.jobId === job.jobId}
+                  data-job-status={job.status}
                   title={`${job.title} · ${repoName(job.repoPath)} · ${statusLabel(job.status)}`}
                   className={cn(
-                    "flex w-full items-center gap-2 border-b border-[var(--color-border-muted)]/60 px-2 py-1 text-left transition-colors hover:bg-[var(--color-bg-hover)]",
+                    "flex min-h-[var(--size-row)] w-full items-center gap-2 border-b border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-table-cell)] text-left transition-colors hover:bg-[var(--color-bg-hover)]",
                     selectedJob?.jobId === job.jobId && "giteye-selected-row",
                   )}
                 >
@@ -287,7 +290,7 @@ function JobDetails({ job }: { job: GitJobLogEntry }) {
 
   return (
     <>
-      <header className="shrink-0 border-b border-[var(--color-border-muted)] px-3 py-1.5">
+      <header className="shrink-0 border-b border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-table-cell)]">
         <div className="flex items-center gap-2">
           <JobStatusIcon status={job.status} />
           <h3 className="truncate text-[12px] font-semibold text-[var(--color-text-primary)]">
@@ -350,7 +353,7 @@ function JobDetails({ job }: { job: GitJobLogEntry }) {
         </dl>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-auto bg-[var(--color-bg-console)] px-3 py-1.5 font-mono text-[11px] leading-[1.45] text-[var(--color-text-primary)]">
+      <div aria-label="Command output" className="min-h-0 flex-1 overflow-auto bg-[var(--color-bg-console)] px-[var(--space-3)] py-[var(--space-table-cell)] font-mono text-[11px] leading-[var(--size-diff-line)] text-[var(--color-text-primary)]">
         {job.lines.length === 0 ? (
           <div className="flex h-full items-center justify-center text-center text-[11px] text-[var(--color-text-subtle)]">
             No stdout or stderr has been emitted for this job yet.
@@ -363,7 +366,7 @@ function JobDetails({ job }: { job: GitJobLogEntry }) {
                   className={
                     line.channel === "stderr"
                       ? "text-[var(--color-danger)]"
-                      : "text-sky-300"
+                      : "text-[var(--color-accent)]"
                   }
                 >
                   {line.channel}
@@ -424,7 +427,7 @@ function statusIconClass(status: GitJobStatus) {
   if (status === "succeeded") return "text-[var(--color-success)]";
   if (status === "failed") return "text-[var(--color-danger)]";
   if (status === "interrupted" || status === "attentionRequired")
-    return "text-amber-400";
+    return "text-[var(--color-warning)]";
   if (status === "canceled" || status === "cancelled")
     return "text-[var(--color-text-muted)]";
   return "text-[var(--color-accent)]";
@@ -436,7 +439,7 @@ function statusPillClass(status: GitJobStatus) {
   if (status === "failed")
     return "border-[var(--color-danger)]/35 bg-[var(--color-danger)]/10 text-[var(--color-danger)]";
   if (status === "interrupted" || status === "attentionRequired")
-    return "border-amber-500/35 bg-amber-500/10 text-amber-300";
+    return "border-[var(--color-warning)]/35 bg-[var(--color-warning)]/10 text-[var(--color-warning)]";
   if (status === "canceled" || status === "cancelled")
     return "border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] text-[var(--color-text-muted)]";
   return "border-[var(--color-accent)]/35 bg-[var(--color-accent)]/10 text-[var(--color-accent)]";
