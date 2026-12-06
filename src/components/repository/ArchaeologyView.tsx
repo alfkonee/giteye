@@ -16,6 +16,7 @@ import { formatAppError, normalizeAppError, type AppCommandError } from "../../l
 import { ErrorCallout } from "../common/ErrorCallout";
 import { EmptyState } from "../common/EmptyState";
 import { Button, Select } from "../ui";
+import "./RepositoryInvestigation.css";
 import type {
   BlameFileRequest,
   BlameLine,
@@ -59,6 +60,10 @@ const tools: Array<{ id: ArchaeologyTool; label: string; description: string; ic
 
 export function ArchaeologyView() {
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
+  return <RepositoryArchaeology key={activeRepoPath} activeRepoPath={activeRepoPath} />;
+}
+
+function RepositoryArchaeology({ activeRepoPath }: { activeRepoPath: string | null }) {
   const [tool, setTool] = useState<ArchaeologyTool>("commits");
   const [commitForm, setCommitForm] = useState({ query: "", limit: DEFAULT_LIMIT });
   const [fileForm, setFileForm] = useState({ filePath: "", limit: DEFAULT_LIMIT });
@@ -129,10 +134,10 @@ export function ArchaeologyView() {
   };
 
   return (
-    <div className="flex h-full flex-col bg-[var(--color-bg-primary)]">
-      <header className="border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-3">
+    <div className="repository-investigation flex h-full min-h-0 flex-col bg-[var(--color-bg-primary)]">
+      <header className="investigation-header">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] text-[var(--color-accent)]">
+          <div className="investigation-icon">
             <History className="h-5 w-5" />
           </div>
           <div className="min-w-0">
@@ -141,11 +146,13 @@ export function ArchaeologyView() {
               Read-only native Git searches with bounded result sets for commit archaeology.
             </p>
           </div>
+          <span className="investigation-badge">Read-only</span>
         </div>
+        <p className="investigation-scope">Repository: <span>{activeRepoPath ?? "No repository open"}</span></p>
       </header>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <nav aria-label="Search tools" className="giteye-secondary-nav w-64 shrink-0 overflow-y-auto border-r border-[var(--menu-line)] bg-[var(--menu-surface)] p-2">
+        <nav aria-label="Search tools" className="investigation-nav giteye-secondary-nav shrink-0 overflow-y-auto">
           <div className="space-y-1">
             {tools.map((item) => (
               <button
@@ -154,10 +161,8 @@ export function ArchaeologyView() {
                 aria-current={tool === item.id ? "page" : undefined}
                 onClick={() => setTool(item.id)}
                 className={cn(
-                  "w-full rounded-lg border px-3 py-2 text-left transition-colors",
-                  tool === item.id
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-muted)] text-[var(--color-text-primary)]"
-                    : "border-transparent text-[var(--color-text-secondary)] hover:border-[var(--color-border-muted)] hover:bg-[var(--color-bg-hover)]",
+                  "investigation-tool",
+                  tool === item.id && "is-selected",
                 )}
               >
                 <span className="flex items-center gap-2 text-[12px] font-semibold">
@@ -170,7 +175,7 @@ export function ArchaeologyView() {
           </div>
         </nav>
 
-        <main className="min-w-0 flex-1 overflow-y-auto p-4">
+        <main className="investigation-content min-w-0 flex-1 overflow-y-auto">
           {tool === "commits" && (
             <ToolPanel title="Commit search" detail="Search commit subject/body with a bounded result limit.">
               <form onSubmit={runCommitSearch} className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_160px_auto]">
@@ -255,12 +260,12 @@ export function ArchaeologyView() {
 
 function ToolPanel({ title, detail, children }: { title: string; detail: string; children: ReactNode }) {
   return (
-    <section className="space-y-4">
+    <section className="investigation-panel">
       <div>
         <h2 className="text-[13px] font-semibold text-[var(--color-text-primary)]">{title}</h2>
         <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">{detail}</p>
       </div>
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-3 shadow-[var(--shadow-panel)]">
+      <div className="investigation-search-body">
         {children}
       </div>
     </section>
@@ -276,7 +281,7 @@ function TextField({ label, value, onChange, placeholder, required = false }: { 
         required={required}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
-        className="mt-1 h-9 w-full rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] px-3 text-[12px] normal-case tracking-normal text-[var(--color-text-primary)] outline-none transition-colors placeholder:text-[var(--color-text-subtle)] focus:border-[var(--color-accent)]"
+        className="investigation-input mt-1 w-full normal-case tracking-normal"
       />
     </label>
   );
@@ -326,9 +331,9 @@ function BlameResults({ state }: { state: QueryState<BlameLine> }) {
     <ResultFrame
       state={state}
       render={(lines) => (
-        <div className="overflow-hidden rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
+        <div className="overflow-x-auto rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
           {lines.map((line, index) => (
-            <div key={`${line.hash}-${line.lineNumber}-${index}`} className="grid grid-cols-[92px_150px_1fr] gap-3 border-b border-[var(--color-border-muted)] px-3 py-1.5 text-[12px] last:border-b-0">
+            <div key={`${line.hash}-${line.lineNumber}-${index}`} className="investigation-result-row grid grid-cols-[92px_150px_minmax(240px,1fr)] gap-3 border-b border-[var(--color-border-muted)] text-[12px] last:border-b-0">
               <span className="font-mono text-[var(--color-accent)]">{line.hash.slice(0, 8)}</span>
               <span className="truncate text-[var(--color-text-muted)]">L{line.lineNumber} · {line.authorName}</span>
               <code className="min-w-0 whitespace-pre-wrap break-words text-[var(--color-text-primary)]">{line.content}</code>
@@ -347,7 +352,7 @@ function GrepResults({ state }: { state: QueryState<GitGrepMatch> }) {
       render={(matches) => (
         <div className="overflow-hidden rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
           {matches.map((match, index) => (
-            <div key={`${match.path}-${match.lineNumber}-${index}`} className="border-b border-[var(--color-border-muted)] px-3 py-2 last:border-b-0">
+            <div key={`${match.path}-${match.lineNumber}-${index}`} className="investigation-result-row border-b border-[var(--color-border-muted)] last:border-b-0">
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--color-text-muted)]">
                 <span className="font-mono text-[var(--color-accent)]">{match.path}:{match.lineNumber}</span>
               </div>
@@ -365,9 +370,9 @@ function ReflogResults({ state }: { state: QueryState<ReflogEntry> }) {
     <ResultFrame
       state={state}
       render={(entries) => (
-        <div className="overflow-hidden rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
+        <div className="overflow-x-auto rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
           {entries.map((entry) => (
-            <div key={`${entry.selector}-${entry.hash}`} className="grid grid-cols-[84px_92px_minmax(0,1fr)_190px] gap-3 border-b border-[var(--color-border-muted)] px-3 py-2 text-[12px] last:border-b-0">
+            <div key={`${entry.selector}-${entry.hash}`} className="investigation-result-row grid min-w-[620px] grid-cols-[84px_92px_minmax(0,1fr)_190px] gap-3 border-b border-[var(--color-border-muted)] text-[12px] last:border-b-0">
               <span className="font-mono text-[var(--color-accent)]">{entry.selector}</span>
               <span className="font-mono text-[var(--color-text-secondary)]">{entry.shortHash || entry.hash.slice(0, 8)}</span>
               <span className="truncate text-[var(--color-text-primary)]">{entry.message}</span>
@@ -387,7 +392,7 @@ function LostCommitResults({ state }: { state: QueryState<LostCommit> }) {
       render={(commits) => (
         <div className="overflow-hidden rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
           {commits.map((commit) => (
-            <article key={`${commit.source}-${commit.hash}`} className="border-b border-[var(--color-border-muted)] px-3 py-2.5 last:border-b-0">
+            <article key={`${commit.source}-${commit.hash}`} className="investigation-result-row border-b border-[var(--color-border-muted)] last:border-b-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-[12px] text-[var(--color-accent)]">{commit.shortHash}</span>
                 <h3 className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--color-text-primary)]">{commit.message}</h3>
@@ -432,7 +437,7 @@ function ResultFrame<T>({ state, render }: { state: QueryState<T>; render: (resu
   }
 
   return (
-    <div className="mt-4 space-y-2">
+    <div className="investigation-results" aria-live="polite" aria-busy={state.isFetching}>
       <div className="flex items-center justify-between text-[11px] text-[var(--color-text-muted)]">
         <span>{results.length} bounded result{results.length === 1 ? "" : "s"}</span>
         {state.isFetching ? <span>Refreshing…</span> : null}
@@ -446,7 +451,7 @@ function CommitList<T extends CommitSearchResult | FileHistoryEntry | PickaxeSea
   return (
     <div className="overflow-hidden rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
       {commits.map((commit, index) => (
-        <article key={`${commit.hash}-${index}`} className="border-b border-[var(--color-border-muted)] px-3 py-2.5 last:border-b-0">
+        <article key={`${commit.hash}-${index}`} className="investigation-result-row border-b border-[var(--color-border-muted)] last:border-b-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-[12px] text-[var(--color-accent)]">{commit.shortHash}</span>
             <h3 className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--color-text-primary)]">{commit.message}</h3>
