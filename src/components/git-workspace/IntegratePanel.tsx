@@ -98,7 +98,7 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
     rerereQuery.error;
 
   const submitMerge = async () => {
-    if (!mergeSource || mergeMutation.isPending) return;
+    if (!mergeSource || isPending || activeOperation) return;
     if (noFf && squash) {
       await appDialog.alert("Git cannot combine --no-ff and --squash. Pick one merge mode.", "Invalid merge options");
       return;
@@ -124,7 +124,7 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
   };
 
   const submitRebase = async () => {
-    if (!rebaseUpstream.trim()) return;
+    if (!rebaseUpstream.trim() || isPending || activeOperation) return;
     const request: StartRebaseRequest = {
       upstream: rebaseUpstream.trim(),
       onto: rebaseOnto.trim() || null,
@@ -163,9 +163,19 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
   };
 
   return (
-    <div className="h-full overflow-y-auto p-3">
+    <div data-testid="integrate-panel" className="h-full overflow-y-auto p-[var(--space-4)]">
+      <header className="mb-[var(--space-4)]">
+        <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-accent)]">Integration</p>
+        <h2 className="mt-1 text-sm font-semibold text-[var(--color-text-primary)]">Bring branches together</h2>
+        <p className="mt-1 text-xs text-[var(--color-text-muted)]">Merge preserves history. Rebase replays commits. Review the exact scope before continuing.</p>
+      </header>
+      {activeOperation ? (
+        <p role="status" className="mb-[var(--space-3)] rounded-[var(--radius-control)] border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-[var(--space-3)] text-xs text-[var(--color-warning)]">
+          Finish or abort the active {activeOperation} before starting another integration.
+        </p>
+      ) : null}
       {actionError ? (
-        <div className="mb-3 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger)]">
+        <div role="alert" className="mb-3 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger)]">
           {formatAppError(actionError)}
         </div>
       ) : null}
@@ -176,13 +186,14 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
         </div>
       ) : null}
 
-      <div className="grid gap-3 lg:grid-cols-3">
-        <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-3">
+      <div className="grid gap-[var(--space-3)] xl:grid-cols-2">
+        <section aria-label="Merge options" className="giteye-card p-[var(--space-4)]">
           <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
             <GitMerge className="h-4 w-4" /> Merge into {current || "current branch"}
           </div>
-          <label className="block text-xs text-[var(--color-text-muted)]">Source ref</label>
+          <label htmlFor="integrate-merge-source" className="block text-xs text-[var(--color-text-muted)]">Source ref</label>
           <input
+            id="integrate-merge-source"
             value={mergeSource}
             onChange={(event) => setMergeSource(event.target.value)}
             list="workspace-integrate-refs"
@@ -210,15 +221,15 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
           <Button
             variant="primary"
             size="sm"
-            disabled={!mergeSource || isPending}
+            disabled={!mergeSource || isPending || Boolean(activeOperation)}
             onClick={submitMerge}
             className="mt-3 w-full"
           >
-            Merge with options
+            {mergeMutation.isPending ? "Merging…" : "Review merge"}
           </Button>
         </section>
 
-        <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-3">
+        <section aria-label="Rebase options" className="giteye-card p-[var(--space-4)]">
           <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
             <RefreshCw className="h-4 w-4" /> Rebase branch
           </div>
@@ -227,6 +238,7 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
               Branch
               <input
                 value={rebaseBranch}
+                data-testid="integrate-rebase-branch"
                 onChange={(event) => setRebaseBranch(event.target.value)}
                 list="workspace-integrate-refs"
                 className="giteye-input mt-1 w-full"
@@ -237,6 +249,7 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
               Upstream
               <input
                 value={rebaseUpstream}
+                data-testid="integrate-rebase-upstream"
                 onChange={(event) => setRebaseUpstream(event.target.value)}
                 list="workspace-integrate-refs"
                 className="giteye-input mt-1 w-full"
@@ -244,8 +257,9 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
               />
             </label>
           </div>
-          <label className="mt-2 block text-xs text-[var(--color-text-muted)]">Optional --onto target</label>
+          <label htmlFor="integrate-rebase-onto" className="mt-2 block text-xs text-[var(--color-text-muted)]">Optional --onto target</label>
           <input
+            id="integrate-rebase-onto"
             value={rebaseOnto}
             onChange={(event) => setRebaseOnto(event.target.value)}
             list="workspace-integrate-refs"
@@ -261,9 +275,9 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
             size="sm"
             disabled={!rebaseUpstream.trim() || isPending || Boolean(activeOperation)}
             onClick={() => void submitRebase()}
-            className="mt-3 w-full border-[var(--color-warning)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]"
+            className="mt-3 w-full"
           >
-            Start rebase
+            {previewRebaseMutation.isPending ? "Preparing preview…" : rebaseOntoMutation.isPending || rebaseUpstreamMutation.isPending ? "Rebasing…" : "Preview rebase"}
           </Button>
           {activeOperation ? (
             <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">
@@ -272,7 +286,7 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
           ) : null}
         </section>
 
-        <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-3">
+        <section aria-label="Recorded resolutions" className="giteye-card p-[var(--space-4)] xl:col-span-2">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
               <ListChecks className="h-4 w-4" /> rerere cache
@@ -281,6 +295,8 @@ export function IntegratePanel({ prefillRef, activeOperation }: IntegratePanelPr
               variant="ghost"
               size="sm"
               disabled={isPending || rerereQuery.isLoading}
+              aria-label="Reuse recorded conflict resolutions"
+              aria-pressed={Boolean(rerereQuery.data?.enabled)}
               onClick={() => rerereMutation.mutate(!rerereQuery.data?.enabled)}
             >
               {rerereQuery.data?.enabled ? (

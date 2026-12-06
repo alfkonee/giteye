@@ -540,7 +540,7 @@ function ResolverContents({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[220] flex items-center justify-center bg-black/65 p-0 sm:p-3"
+      className="fixed inset-0 z-[220] flex items-center justify-center bg-black/45 p-0 sm:p-[var(--space-3)]"
       role="presentation"
     >
       <section
@@ -550,11 +550,13 @@ function ResolverContents({
         aria-modal="true"
         aria-labelledby="conflict-dialog-title"
         aria-describedby="conflict-dialog-description"
-        className="flex h-full max-h-[1100px] w-full max-w-[1900px] min-w-0 flex-col overflow-hidden border border-[var(--color-border)] bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] shadow-[var(--shadow-elevated)] outline-none sm:rounded-xl"
+        data-surface="conflict-resolver"
+        className="flex h-full max-h-[1100px] w-full max-w-[1900px] min-w-0 flex-col overflow-hidden border border-[var(--color-border)] bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] shadow-[var(--shadow-elevated)] outline-none sm:rounded-[var(--radius-panel)]"
       >
-        <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-3">
+        <header className="giteye-workspace-frame flex shrink-0 flex-wrap items-center gap-[var(--space-2)] border-b border-[var(--color-border)] px-[var(--space-4)] py-[var(--space-3)]">
           <div className="min-w-0 flex-1">
-            <h2 id="conflict-dialog-title" className="text-sm font-semibold">
+            <p className="giteye-section-label">Resolve &amp; continue</p>
+            <h2 id="conflict-dialog-title" className="text-sm font-semibold capitalize">
               {operation?.operation === "cherryPick"
                 ? "Cherry-pick"
                 : (operation?.operation ?? "Conflict")}{" "}
@@ -603,9 +605,9 @@ function ResolverContents({
             id="conflict-dialog-description"
             className="w-full text-[11px] text-[var(--color-text-muted)]"
           >
-            Side choices and AI acceptance edit in-memory drafts only. Save
-            Draft writes without staging. Mark resolved saves and stages exactly
-            this result. Dismissal keeps unsaved drafts until app exit.
+            Choices edit drafts only. Save Draft writes without staging; Mark
+            resolved writes and stages this result. Closing keeps unsaved drafts
+            until app exit.
           </p>
           {repository?.repositoryInfo.submoduleParent && (
             <Button
@@ -689,10 +691,10 @@ function ResolverContents({
             </Button>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-auto md:grid-cols-[230px_minmax(0,1fr)] md:overflow-hidden">
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-auto md:grid-cols-[minmax(210px,var(--size-sidebar))_minmax(0,1fr)] md:overflow-hidden">
             <aside className="border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] md:overflow-auto md:border-b-0 md:border-r">
               <RebaseTodo repoPath={repoPath} disabled={!canEdit} />
-              <div className="flex flex-wrap gap-1 border-b border-[var(--color-border)] p-2">
+              <div role="group" aria-label="Navigate conflict files" className="flex flex-wrap gap-[var(--space-1)] border-b border-[var(--color-border)] p-[var(--space-2)]">
                 <Button
                   size="sm"
                   disabled={!operation?.conflicts.length}
@@ -713,7 +715,7 @@ function ResolverContents({
                 className="giteye-secondary-nav max-h-44 space-y-3 overflow-auto p-2 md:max-h-none"
               >
                 <div>
-                  <h3 className="px-2 py-1 text-xs font-semibold">
+                  <h3 className="giteye-section-label px-[var(--space-2)] py-[var(--space-1)]">
                     Unresolved · {operation!.conflicts.length}
                   </h3>
                   {operation!.conflicts.map((item) => (
@@ -726,7 +728,8 @@ function ResolverContents({
                       aria-current={
                         selectedPath === item.path ? "true" : undefined
                       }
-                      className={`mb-1 block w-full break-all rounded px-2 py-2 text-left text-xs ${selectedPath === item.path ? "bg-[var(--color-bg-selected-muted)] text-[var(--color-accent)]" : "hover:bg-[var(--color-bg-hover)]"}`}
+                      data-conflict-path={item.path}
+                      className={`giteye-row mb-[var(--space-1)] block w-full break-all rounded-[var(--radius-control)] px-[var(--space-2)] py-[var(--space-2)] text-left text-xs ${selectedPath === item.path ? "giteye-selection" : "hover:bg-[var(--color-bg-hover)]"}`}
                     >
                       {item.path}
                       {session.files[item.path]?.dirty ? " *" : ""}
@@ -737,7 +740,7 @@ function ResolverContents({
                   ))}
                 </div>
                 <div>
-                  <h3 className="px-2 py-1 text-xs font-semibold">
+                  <h3 className="giteye-section-label px-[var(--space-2)] py-[var(--space-1)]">
                     Resolved ·{" "}
                     {
                       Object.values(session.files).filter(
@@ -757,7 +760,8 @@ function ResolverContents({
                         aria-current={
                           selectedPath === path ? "true" : undefined
                         }
-                        className={`mb-1 block w-full break-all rounded px-2 py-2 text-left text-xs ${selectedPath === path ? "bg-[var(--color-bg-selected-muted)] text-[var(--color-accent)]" : "hover:bg-[var(--color-bg-hover)]"}`}
+                        data-conflict-path={path}
+                        className={`giteye-row mb-[var(--space-1)] block w-full break-all rounded-[var(--radius-control)] px-[var(--space-2)] py-[var(--space-2)] text-left text-xs ${selectedPath === path ? "giteye-selection" : "hover:bg-[var(--color-bg-hover)]"}`}
                       >
                         {path}
                         {value.dirty ? " *" : ""}
@@ -782,15 +786,21 @@ function ResolverContents({
                 </p>
               ) : (
                 <>
-                  <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] p-3">
-                    <h3 className="min-w-0 flex-1 break-all font-mono text-xs font-semibold">
-                      {selectedPath}
-                      {file.dirty
-                        ? " · Unsaved draft"
-                        : file.resolved
-                          ? " · Staged"
-                          : " · Worktree version"}
-                    </h3>
+                  <div className="flex flex-wrap items-center gap-[var(--space-2)] border-b border-[var(--color-border)] p-[var(--space-3)]">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="break-all font-mono text-xs font-semibold">
+                        {selectedPath}
+                      </h3>
+                      <p className="mt-1 text-[length:var(--font-size-caption)] text-[var(--color-text-muted)]" aria-live="polite" data-state="resolution-status">
+                        {file.dirty
+                          ? "Unsaved draft · not written"
+                          : file.needsStaging
+                            ? "Saved draft · restage required"
+                            : file.resolved
+                              ? "Staged · ready for review"
+                              : "Worktree version · not resolved"}
+                      </p>
+                    </div>
                     {content.kind !== "submodule" &&
                       content.kind !== "symlink" &&
                       content.kind !== "unsupported" && (
@@ -820,12 +830,12 @@ function ResolverContents({
                     </p>
                   )}
                   {file.external && (
-                    <div className="space-y-2 border-b border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3 text-xs">
+                    <div data-surface="external-reconciliation" role="region" aria-label="Reconcile external changes" className="space-y-[var(--space-2)] border-b border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-[var(--space-3)] text-xs">
+                      <h4 className="font-semibold">External changes detected</h4>
                       <p>
-                        The worktree or index changed outside GitEye. Both
-                        versions are preserved. Choose how to reconcile before
-                        saving. Changed side/child pointers must be selected
-                        again after reconciliation.
+                        Both versions are preserved. Compare, then reload the
+                        external version or keep your draft before saving.
+                        Reselect changed side or child pointers after reconciling.
                       </p>
                       <div className="flex flex-wrap gap-2">
                         <Button size="sm" onClick={() => setReview("external")}>
@@ -871,11 +881,11 @@ function ResolverContents({
                     </div>
                   )}
                   {content.kind === "submodule" ? (
-                    <div className="space-y-3 p-3 text-xs">
-                      <h4 className="font-semibold">
+                    <div data-surface="submodule-resolution" className="space-y-[var(--space-3)] p-[var(--space-3)] text-xs">
+                      <h4 className="giteye-section-label">
                         Submodule commit pointers
                       </h4>
-                      <div className="grid gap-2 lg:grid-cols-3">
+                      <div className="grid gap-[var(--space-2)] lg:grid-cols-3">
                         {(["base", "ours", "theirs"] as const).map((side) => (
                           <StagePane
                             key={side}
@@ -902,7 +912,7 @@ function ResolverContents({
                           gitlink records only a commit, not those changes.
                         </p>
                       )}
-                      <div className="flex flex-wrap gap-2">
+                      <div role="group" aria-label="Choose submodule pointer" className="flex flex-wrap gap-[var(--space-2)]">
                         <Button
                           size="sm"
                           disabled={!canEdit}
@@ -958,7 +968,7 @@ function ResolverContents({
                           Submodules. No fetch or child checkout happens here.
                         </p>
                       )}
-                      <p className="rounded border border-[var(--color-border)] p-2">
+                      <p aria-live="polite" className="rounded-[var(--radius-control)] border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-[var(--space-3)]">
                         Draft choice:{" "}
                         {file.resolution?.kind === "side"
                           ? `${file.resolution.side === "ours" ? file.content.ours.label : file.content.theirs.label} · ${file.content[file.resolution.side].oid}`
@@ -982,14 +992,14 @@ function ResolverContents({
                           <StagePane stage={file.content.theirs} />
                         </div>
                       ) : (
-                        <p className="p-3 text-xs text-[var(--color-warning)]">
+                        <p data-surface="nontext-resolution" className="p-[var(--space-3)] text-xs text-[var(--color-warning)]">
                           {content.kind} content cannot be edited safely as text
                           or sent to AI. Choose an available whole side or
                           deletion, then explicitly mark resolved. Use an
                           external tool for manual binary/symlink resolution.
                         </p>
                       )}
-                      <div className="flex flex-wrap gap-2 border-y border-[var(--color-border)] p-3">
+                      <div role="group" aria-label="Whole-file draft choices" className="flex flex-wrap gap-[var(--space-2)] border-y border-[var(--color-border)] p-[var(--space-3)]">
                         <Button
                           size="sm"
                           disabled={!canEdit}
@@ -1062,10 +1072,10 @@ function ResolverContents({
                       </div>
                       {file.resolution?.kind === "text" && (
                         <>
-                          <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
-                            <h4 className="font-semibold">
-                              Editable result · {regions.length} marker
-                              region(s)
+                          <div className="flex flex-wrap items-center justify-between gap-[var(--space-2)] p-[var(--space-3)] text-xs">
+                            <h4 className="giteye-section-label">
+                              Result draft · {regions.length} conflict
+                              {regions.length === 1 ? "" : "s"} remaining
                             </h4>
                             <Button
                               size="sm"
@@ -1081,7 +1091,7 @@ function ResolverContents({
                               supported
                             </span>
                           </div>
-                          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-y border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2 text-xs">
+                          <div role="group" aria-label="Navigate conflict regions" className="sticky top-0 z-10 flex flex-wrap items-center gap-[var(--space-2)] border-y border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-[var(--space-3)] py-[var(--space-2)] text-xs">
                             <Button
                               size="sm"
                               disabled={!regions.length}
@@ -1103,11 +1113,14 @@ function ResolverContents({
                             </Button>
                           </div>
                           {regions.length > 0 && (
-                            <div className="max-h-52 space-y-2 overflow-auto px-3 py-3">
+                            <div data-surface="conflict-regions" className="max-h-52 space-y-[var(--space-2)] overflow-auto p-[var(--space-3)]">
                               {regions.map((region, index) => (
                                 <div
                                   key={region.id}
-                                  className={`flex flex-wrap items-center gap-1 rounded border p-2 text-xs ${index === activeRegion ? "border-[var(--color-accent)] bg-[var(--color-bg-selected-muted)]" : "border-[var(--color-border)]"}`}
+                                  data-conflict-region={index + 1}
+                                  role="group"
+                                  aria-label={`Resolve conflict ${index + 1}`}
+                                  className={`flex flex-wrap items-center gap-[var(--space-1)] rounded-[var(--radius-control)] border p-[var(--space-2)] text-xs ${index === activeRegion ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)]" : "border-[var(--color-border)]"}`}
                                 >
                                   <button
                                     type="button"
@@ -1171,7 +1184,7 @@ function ResolverContents({
                         </>
                       )}
                       {file.resolution?.kind === "delete" && (
-                        <p className="p-4 text-sm text-[var(--color-warning)]">
+                        <p data-surface="deletion-draft" className="p-[var(--space-4)] text-xs text-[var(--color-warning)]">
                           Deletion draft. The worktree is unchanged until Save
                           Draft or Mark resolved.
                         </p>
@@ -1194,7 +1207,7 @@ function ResolverContents({
                     </>
                   )}
                   {review && (
-                    <section className="border-t border-[var(--color-border)] p-3">
+                    <section data-surface="resolution-diff" className="border-t border-[var(--color-border)] p-[var(--space-3)]">
                       <h4 className="mb-2 text-xs font-semibold">
                         {review === "external"
                           ? "External version → retained draft"
@@ -1217,7 +1230,7 @@ function ResolverContents({
             </main>
           </div>
         )}
-        <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-3">
+        <footer aria-label="Save resolution and continue operation" className="flex shrink-0 flex-wrap items-center gap-[var(--space-2)] border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-[var(--space-4)] py-[var(--space-3)]">
           <p className="min-w-0 flex-1 text-xs text-[var(--color-text-secondary)]">
             {sessionHasDrafts(session)
               ? "Save or discard drafts; restage edited resolved files before continuing."
@@ -1315,14 +1328,14 @@ function StagePane({
   pointer?: boolean;
 }) {
   return (
-    <section className="min-w-0 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
-      <h4 className="break-words border-b border-[var(--color-border)] px-3 py-2 text-xs font-semibold">
+    <section aria-label={stage.label} className="min-w-0 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+      <h4 className="break-words border-b border-[var(--color-border)] px-[var(--space-3)] py-[var(--space-2)] text-xs font-semibold">
         {stage.label}
         <span className="ml-2 font-mono text-[10px] text-[var(--color-text-muted)]">
           {stage.oid?.slice(0, 12) ?? "absent"}
         </span>
       </h4>
-      <pre className="max-h-56 min-h-16 overflow-auto whitespace-pre p-3 font-mono text-[11px]">
+      <pre className="max-h-56 min-h-16 overflow-auto whitespace-pre p-[var(--space-3)] font-mono text-[length:var(--font-size-caption)]">
         {!stage.present
           ? "File absent in this side"
           : pointer

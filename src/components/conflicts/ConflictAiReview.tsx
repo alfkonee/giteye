@@ -285,11 +285,12 @@ export function ConflictAiReview({
     !file.resolved;
   return (
     <section
-      className="space-y-2 border-t border-[var(--color-border)] p-3 text-xs"
+      className="space-y-[var(--space-3)] border-t border-[var(--color-border)] p-[var(--space-3)] text-xs"
+      data-surface="conflict-ai-review"
       aria-label="AI conflict review"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-semibold">AI review queue</h3>
+      <div role="group" aria-label="Prepare AI context" className="flex flex-wrap items-center gap-[var(--space-2)]">
+        <h3 className="giteye-section-label mr-auto">AI review</h3>
         <Button
           size="sm"
           variant="secondary"
@@ -326,10 +327,10 @@ export function ConflictAiReview({
         )}
       </div>
       <p className="text-[var(--color-text-muted)]">
-        Only selected conflicted file content and bounded file history are sent
-        to the provider shown below. Review for secrets first. AI never writes,
-        stages or continues. Cancelling ignores an in-flight response; an
-        already-sent provider request cannot be recalled.
+        Preview locally, review for secrets, then explicitly send to the provider
+        shown below. Only conflicted content and bounded file history are sent.
+        AI never writes, stages or continues. Cancel ignores responses but cannot
+        recall a request already sent.
       </p>
       {error && (
         <p role="alert" className="text-[var(--color-danger)]">
@@ -337,21 +338,20 @@ export function ConflictAiReview({
         </p>
       )}
       {previewPaths.length > 0 && (
-        <div className="space-y-2 rounded border border-[var(--color-warning-border)] p-2">
+        <div data-surface="ai-context-preview" className="space-y-[var(--space-2)] rounded-[var(--radius-panel)] border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-[var(--space-3)]">
           <p className="font-semibold">
-            Review context before sending {previewPaths.length} sequential
-            request(s)
+            Context preview · {previewPaths.length} sequential request(s)
           </p>
           {previewPaths.map((path) => {
             const context = session.files[path]?.ai.context;
             return (
               context && (
-                <details key={path}>
-                  <summary className="cursor-pointer break-all">
+                <details key={path} data-ai-context-path={path} className="rounded-[var(--radius-control)] border border-[var(--color-border-muted)]">
+                  <summary className="cursor-pointer break-all p-[var(--space-2)]">
                     {path} · {context.provider} / {context.model}
                     {context.truncated ? " · TRUNCATED" : ""}
                   </summary>
-                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-[var(--color-bg-primary)] p-2">
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-[var(--color-bg-primary)] p-[var(--space-3)] text-[length:var(--font-size-caption)]">
                     {context.context}
                   </pre>
                 </details>
@@ -375,6 +375,7 @@ export function ConflictAiReview({
             <button
               type="button"
               key={path}
+              data-ai-status={value.ai.status}
               className="giteye-chip max-w-full truncate"
               onClick={() => useConflictStore.getState().select(repoPath, path)}
             >
@@ -388,17 +389,19 @@ export function ConflictAiReview({
         </p>
       )}
       {proposal && (
-        <div className="space-y-2">
-          <p className="font-semibold">
-            {proposal.summary} · {proposal.provider} / {proposal.model}
-          </p>
+        <div data-surface="ai-proposal" className="space-y-[var(--space-3)] rounded-[var(--radius-panel)] border border-[var(--color-border)] p-[var(--space-3)]">
+          <div>
+            <h4 className="giteye-section-label">Proposal · review before accepting</h4>
+            <p className="mt-1 font-semibold">{proposal.summary}</p>
+            <p className="text-[var(--color-text-muted)]">{proposal.provider} / {proposal.model} · editor draft only</p>
+          </div>
           <ul className="list-disc pl-5">
             {proposal.rationale.map((reason, index) => (
               <li key={index}>{reason}</li>
             ))}
           </ul>
           {proposal.warnings.length > 0 && (
-            <div className="rounded border border-[var(--color-warning-border)] p-2 text-[var(--color-warning)]">
+            <div className="rounded-[var(--radius-control)] border border-[var(--color-warning-border)] p-[var(--space-2)] text-[var(--color-warning)]">
               <strong>Ambiguities / warnings</strong>
               <ul className="list-disc pl-5">
                 {proposal.warnings.map((warning, index) => (
@@ -418,7 +421,7 @@ export function ConflictAiReview({
               <p>No changes from the editor buffer.</p>
             )}
           </div>
-          <div className="flex gap-2">
+          <div role="group" aria-label="Review AI proposal" className="flex flex-wrap gap-[var(--space-2)]">
             <Button
               size="sm"
               variant="primary"
