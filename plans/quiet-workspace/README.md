@@ -63,6 +63,39 @@ Review [History](atlas/index.html#history) beside [Changes](atlas/index.html#cha
 
 `atlas/source/gallery.html` owns the offline gallery and working HTML disclosure demonstration; `atlas/source/render.py` draws shared rail / chrome and generates both density sets. Feature frame sources retain the complete 105-screen inventory. Generate with `python3 source/render.py` from `atlas/`; graph layout uses Bun. Regeneration updates `atlas/index.html`, `atlas/pages.md`, and all 105 SVGs in each of `atlas/screens/` and `atlas/screens/compact/`. Regenerate raster previews separately using the existing atlas rasterization workflow.
 
+## Final verification · native application
+
+The 105 illustrations are the inventory, not the result. Native coverage means one screen-specific assertion in each of four actual appearance modes (`light-standard`, `light-compact`, `dark-standard`, `dark-compact`): 420 screen × mode cells. A rendered atlas, a registered scenario, a successful app launch, or a theme/density check alone does not verify a screen.
+
+1. Use a real GitEye debug app in a disposable session: a unique Tauri identifier, fresh `HOME`/XDG app data, a dedicated local Vite URL and MCP bridge port, and `withGlobalTauri` enabled. Keep the app, bridge and runner offline except for loopback; `--offline` attests to that isolation, it does not enforce it. Use the installed `@hypothesi/tauri-mcp-server` package directory for `GITEYE_TAURI_MCP_PACKAGE`. Do not reuse the normal GitEye session, real repositories, credentials, or provider connections.
+2. Seed a fresh, disposable absolute fixture path with `node scripts/seed-qa-repositories.mjs "$fixtures"`; **this replaces the target directory**. Add operation fixtures with `node scripts/quiet-workspace/seed-extra.mjs "$fixtures"` and, for the interrupted-job screens, seed the fresh isolated app-data directory with `node scripts/quiet-workspace/seed-jobs.mjs "$app_data" "$fixtures"` before launching it. Follow the [read-only `gh` fixture setup](../../scripts/quiet-workspace/gh-fixture.mjs) for collaboration; do not substitute a live account. Refresh mutable fixtures when a previous case has changed them.
+3. Run [the native runner](../../scripts/verify-quiet-workspace.mjs) from the repository root. Its `--help` documents selection and fixture bindings, and `--list` prints the registered IDs for the selected modules without connecting; registration is not execution. For each screen, load its scenario module (`application`, `collaboration`, `operation`, `repository`, `tool`, or `workspace` in `scripts/quiet-workspace/*-scenarios.mjs`) when not already built in, bind the fixture names used by that scenario, and select the ID from the page index. For example, with the isolated app already running and `reports` set to a private directory outside the repository:
+
+   ```sh
+   umask 077
+   mkdir -p "$reports"
+   bun scripts/verify-quiet-workspace.mjs \
+     --transport-module scripts/quiet-workspace/transport.mjs \
+     --app-identifier "$qa_id" --port "$bridge_port" --isolated-session --offline \
+     --fixture-root "$fixtures" --fixture "divergedTracking=$fixtures/diverged-tracking-repo" \
+     --scenario history --report "$reports/history.json" \
+     >/dev/null 2>"$reports/history.log"
+   ```
+
+   A normal run defaults to all four modes. The six startup-gated screens (`repository-hub-empty`, `stale-recents`, `cli-first-run`, `toolchain-onboarding`, `toolchain-detection-error`, `toolchain-install-progress`) instead need **one fresh startup per screen and mode**. Use `node scripts/quiet-workspace/startup-profiles.mjs seed "$scratch_parent" "$screen" "$mode" "$qa_id"` with an existing private scratch parent. Apply the resulting `viteEnv` to the dedicated Vite server with `--config scripts/quiet-workspace/startup-profiles.mjs`, and `nativeEnv` only to the absolute debug binary. Run the runner with `--module scripts/quiet-workspace/startup-profiles.mjs` *instead of* the application scenario module, `--scenario "$screen" --profile "$mode"`, and a distinct report path. The detection-error and install-progress cases exercise the real app UI against controlled QA IPC responses; they do not verify a real tool download or installation.
+   The conflict AI proposal uses a separate [offline proposal profile](../../scripts/quiet-workspace/proposal-profile.mjs). Seed `cli-first-run` for `dev.giteye.qa.atlas`, pass `GITEYE_QA_STARTUP_ROOT` and `GITEYE_QA_PROPOSAL_REPO` to its loopback Vite server, then launch the debug app with the seed’s isolated environment and the conflict fixture. Only the typed proposal response is synthetic. Context preview, consent, retained draft, and revert run in the real resolver; this does not test a model or send repository content to a provider.
+
+4. Summarize the reports from the same revision and verification round:
+
+   ```sh
+   node scripts/quiet-workspace/summarize.mjs "$reports"
+   node scripts/quiet-workspace/summarize.mjs "$reports" --json
+   ```
+
+   The command reads regular `.json` files directly in that directory. It distinguishes missing cells (no record), not-run cells (runner skipped), failed assertions or execution, and evidence errors (including a claimed pass without the recorded screen and appearance checks). A screen with some passing modes but no failed/error modes is incomplete until all four pass. When reports overlap, failures, errors, and explicit skips take precedence over passes; neither file order nor timestamps can make a failed cell green. Keep failed attempts in the round. To verify a fix, collect a new round separately rather than overwriting old reports. Report-level session, cleanup, or schema errors also prevent a complete result. Exit status is `0` for complete, `1` for incomplete or failed evidence, and `2` for usage or unreadable input-directory/index errors.
+
+Raw runner JSON, logs, and captures can contain local paths, fixture data, and error payloads. Keep them private; do not commit or publish them. The summary emits only atlas IDs, modes, statuses, and counts. Even a complete native matrix describes the tested platform, revision, and fixtures only. It does not establish cross-platform window behavior, screenshot parity, or live provider behavior; verify those separately before making such claims.
+
 ## Archived exploration
 
 The original [expanded History](01-history.png) and [focused Changes](02-changes.png) frames and their editable SVGs are retained only for comparison. Their large space cards, plum-to-sage treatment and earlier spacing do **not** override the current minimal rail and lavender / plum direction above.
