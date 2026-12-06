@@ -20,21 +20,26 @@ export function BlameTable({ lines }: { lines: BlameLine[] }) {
   }
 
   return (
-    <div className="h-full min-h-0 overflow-auto">
-      {lines.map((line, index) => (
-        <div
-          key={`${line.hash}-${line.lineNumber}-${index}`}
-          className="grid grid-cols-[84px_150px_minmax(0,1fr)] gap-3 border-b border-[var(--color-border-muted)] px-3 py-1.5 text-[12px] last:border-b-0"
-        >
-          <span className="font-mono text-[var(--color-accent)]">{line.hash.slice(0, 8)}</span>
-          <span className="truncate text-[var(--color-text-muted)]">
-            L{line.lineNumber} · {line.authorName || "unknown"}
-          </span>
-          <code className="min-w-0 whitespace-pre-wrap break-words text-[var(--color-text-primary)]">
-            {line.content}
-          </code>
-        </div>
-      ))}
+    <div data-scenario="file-blame" className="h-full min-h-0 overflow-auto">
+      <table className="w-full border-collapse text-left text-xs">
+        <thead className="sticky top-0 z-10 bg-[var(--color-bg-secondary)] text-[10px] text-[var(--color-text-muted)]">
+          <tr>
+            {["Revision", "Author", "Line", "Contents"].map((label) => (
+              <th key={label} scope="col" className="border-b border-[var(--color-border-muted)] px-3 py-[var(--space-table-cell)] font-medium">{label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((line, index) => (
+            <tr key={`${line.hash}-${line.lineNumber}-${index}`} data-line-number={line.lineNumber} className="border-b border-[var(--color-border-muted)] align-top last:border-b-0 hover:bg-[var(--color-bg-hover)]">
+              <td className="w-[100px] px-3 py-[var(--space-table-cell)] font-mono text-[var(--color-accent)]">{line.hash.slice(0, 8)}</td>
+              <td className="w-[150px] max-w-[150px] truncate px-3 py-[var(--space-table-cell)] text-[var(--color-text-muted)]" title={line.authorName || "unknown"}>{line.authorName || "unknown"}</td>
+              <td className="w-[60px] px-3 py-[var(--space-table-cell)] text-right font-mono tabular-nums text-[var(--color-text-muted)]">{line.lineNumber}</td>
+              <td className="px-3 py-[var(--space-table-cell)]"><code className="whitespace-pre-wrap break-words text-[var(--color-text-primary)]">{line.content}</code></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -53,11 +58,15 @@ export function FileHistoryList({ commits }: { commits: FileHistoryEntry[] }) {
   }
 
   return (
-    <div className="h-full min-h-0 overflow-auto">
+    <div data-scenario="file-history" className="h-full min-h-0 overflow-auto">
+      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] px-3 py-[var(--space-table-cell)] text-[10px] text-[var(--color-text-muted)]">
+        <span>Revisions for this path</span><span className="tabular-nums">{commits.length} commits</span>
+      </div>
       {commits.map((commit, index) => (
         <article
           key={`${commit.hash}-${index}`}
-          className="border-b border-[var(--color-border-muted)] px-3 py-2.5 last:border-b-0"
+          data-commit-hash={commit.hash}
+          className="border-b border-[var(--color-border-muted)] px-3 py-[var(--space-3)] last:border-b-0"
         >
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-[12px] text-[var(--color-accent)]">{commit.shortHash}</span>

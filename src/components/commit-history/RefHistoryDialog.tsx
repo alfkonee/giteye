@@ -124,17 +124,20 @@ export function RefHistoryDialog({
     role="dialog"
     aria-modal="true"
     aria-labelledby="ref-history-title"
-    className="flex max-h-[min(80vh,720px)] w-[calc(100vw-2rem)] max-w-4xl flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)] outline-none"
+    data-scenario="ref-history"
+    className="giteye-surface-elevated flex max-h-[min(80vh,720px)] w-[calc(100vw-2rem)] max-w-4xl flex-col overflow-hidden rounded-[var(--radius-panel)] outline-none"
     onMouseDown={(event) => event.stopPropagation()}
    >
-    <header className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] px-4 py-2.5">
-     <History className="h-4 w-4 shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
-     <h2 id="ref-history-title" className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--color-text-primary)]">
-      History of <span className="font-mono">{label}</span>
-     </h2>
-     <span className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-muted)]">
-      {commits?.length ?? 0} commits · click a row to locate it
-     </span>
+    <header className="flex shrink-0 items-start gap-3 border-b border-[var(--color-border-muted)] p-[var(--space-4)]">
+     <History className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
+     <div className="min-w-0 flex-1">
+      <h2 id="ref-history-title" className="text-sm font-semibold text-[var(--color-text-primary)]">Single-ref history</h2>
+      <p className="mt-1 truncate text-xs text-[var(--color-text-muted)]">
+       Reachable from <span className="font-mono text-[var(--color-accent)]">{label}</span>
+      </p>
+      <p className="mt-1 text-[11px] text-[var(--color-text-muted)]">Select a commit to locate it in the main graph. Esc closes this view.</p>
+     </div>
+     <span className="shrink-0 text-[11px] tabular-nums text-[var(--color-text-muted)]">{commits?.length ?? 0} commits</span>
      <button
       type="button"
       aria-label="Close history"
@@ -153,6 +156,13 @@ export function RefHistoryDialog({
       </div>
      ) : (
       <div role="table" aria-label={`History of ${label}`}>
+       <div
+        aria-hidden="true"
+        className="sticky top-0 z-10 grid items-center gap-1.5 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] px-2 py-[var(--space-table-cell)] text-[10px] font-medium text-[var(--color-text-muted)]"
+        style={{ gridTemplateColumns }}
+       >
+        <span>Graph</span><span>Commit</span><span>Subject</span><span className="text-right">Author</span><span className="text-right">When</span>
+       </div>
        {rows.map((row) => {
         if (row.kind !== "commit") return null;
         const refs = buildDisplayRefs(row.commit.refs, branches, tags, row.commit.hash);
@@ -160,6 +170,7 @@ export function RefHistoryDialog({
          <button
           key={row.key}
           type="button"
+          data-commit-hash={row.commit.hash}
           role="row"
           className="grid w-full items-center gap-1.5 rounded-md px-2 text-left hover:bg-[var(--color-bg-secondary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-accent)]"
           style={{ gridTemplateColumns, height: `${rowHeight}px` }}
@@ -202,6 +213,7 @@ export function RefHistoryDialog({
          </button>
         </div>
        ) : null}
+      {!isLoading && !error && rows.length === 0 ? <p className="p-[var(--space-5)] text-center text-xs text-[var(--color-text-muted)]">No commits reachable from this ref.</p> : null}
       </div>
      )}
     </div>
