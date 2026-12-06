@@ -311,12 +311,14 @@ export function CommitHistory({
   return (
     <HistoryNavigationContext.Provider value={historyNavigation}>
     <div
+      data-scenario="history"
+      data-history-focus={historyFocus?.hash}
       className="flex h-full min-h-0 flex-col bg-[var(--color-bg-primary)]"
       onContextMenu={(event) => event.preventDefault()}
       onClick={inspectSelection}
       onKeyDown={inspectSelection}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-2.5 py-1">
+      <div className="giteye-panel-header flex-wrap">
         <History className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
         <h2 className="text-[12px] font-semibold text-[var(--color-text-primary)]">
           History
@@ -359,11 +361,13 @@ export function CommitHistory({
         {historyFocus ? (
           <button
             type="button"
-            className="flex shrink-0 items-center gap-1 rounded-md border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-1.5 py-0.5 text-[10px] text-[var(--color-accent)] hover:bg-[var(--color-accent)]/20 focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]"
-            title="Other lanes are dimmed. Click or press Escape to show all history again."
+            data-scenario="focus-ancestry"
+            aria-label={`Clear ancestry focus on ${historyFocus.label}`}
+            className="flex min-w-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)] px-2 py-1 text-[11px] text-[var(--color-accent)] hover:bg-[var(--color-bg-hover)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]"
+            title="Non-ancestor lanes fade without moving. Click or press Escape to clear focus."
             onClick={() => setHistoryFocus(null)}
           >
-            Focusing {historyFocus.label}
+            <span className="max-w-[180px] truncate">Focusing {historyFocus.label}</span>
             <X className="h-3 w-3" aria-hidden="true" />
             <span className="sr-only"> — Escape to clear</span>
             <span aria-hidden="true" className="opacity-70">Esc</span>
@@ -372,6 +376,7 @@ export function CommitHistory({
         <button
           type="button"
           onClick={() => setShowReflog((value) => !value)}
+          aria-expanded={showReflog}
           className="giteye-btn giteye-btn-secondary giteye-btn-sm shrink-0"
         >
           {showReflog ? "Hide reflog" : "Reflog"}
@@ -416,7 +421,7 @@ export function CommitHistory({
       ) : (
         <>
           <div
-            className="sticky top-0 z-10 grid items-center gap-1.5 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)]/95 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[var(--color-text-muted)] backdrop-blur"
+            className="sticky top-0 z-10 grid items-center gap-1.5 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] px-2 py-[var(--space-table-cell)] text-[10px] font-medium text-[var(--color-text-muted)]"
             style={{
               gridTemplateColumns: `${graphWidth}px 58px minmax(0,1fr) 104px 62px 26px`,
             }}

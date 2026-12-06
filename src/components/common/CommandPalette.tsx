@@ -410,10 +410,11 @@ export function CommandPalette() {
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="w-full max-w-2xl overflow-hidden rounded-xl border border-[var(--menu-line)] bg-[var(--menu-surface)] text-[var(--menu-text)] shadow-[var(--shadow-elevated)]"
+        data-scenario="command-palette"
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--menu-line)] bg-[var(--menu-surface)] text-[var(--menu-text)] shadow-[var(--shadow-elevated)]"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <div className="m-2 flex items-center gap-2 rounded-lg border border-[var(--menu-line)] bg-[var(--menu-hover)] px-3 py-2">
+        <div className="m-2 flex shrink-0 items-center gap-2 rounded-lg border border-[var(--menu-line)] bg-[var(--menu-hover)] px-3 py-[var(--space-2)]">
           <Command className="h-4 w-4 text-[var(--menu-muted)]" />
           <input
             ref={inputRef}
@@ -422,6 +423,7 @@ export function CommandPalette() {
             role="combobox"
             aria-expanded="true"
             aria-controls="command-palette-results"
+            aria-label="Search commands, repositories, and views"
             aria-activedescendant={activeOptionId}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
@@ -450,7 +452,7 @@ export function CommandPalette() {
           <kbd className="rounded border border-[var(--menu-line)] px-1.5 py-0.5 text-[10px] text-[var(--menu-muted)]">Esc</kbd>
         </div>
 
-        <div id="command-palette-results" role="listbox" aria-label="Command palette results" className="max-h-[min(560px,65vh)] overflow-y-auto p-2">
+        <div id="command-palette-results" role="listbox" aria-label="Command palette results" className="min-h-0 flex-1 overflow-y-auto p-[var(--space-2)]">
           {results.length === 0 ? (
             <div className="grid place-items-center gap-2 px-6 py-10 text-center">
               <Search className="h-6 w-6 text-[var(--menu-muted)]" />
@@ -469,9 +471,28 @@ export function CommandPalette() {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[var(--menu-line)] px-4 py-2 text-[11px] text-[var(--menu-muted)]">
-          <span>{getShortcutBinding("command-palette").replace("Mod+", "Ctrl/⌘")} opens this palette anywhere in GitEye.</span>
-          <span>↑↓ select · Enter run</span>
+        <details data-scenario="learning-command-reference" className="shrink-0 border-t border-[var(--menu-line)] px-[var(--space-3)] py-[var(--space-2)] text-[11px] text-[var(--menu-muted)]">
+          <summary className="cursor-pointer rounded-sm font-medium text-[var(--menu-text)] focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]">Command reference</summary>
+          <div className="mt-2 max-h-[28vh] space-y-3 overflow-y-auto leading-5">
+            <p>Search by name or keyword. Results are grouped into repositories, views, and commands; the best 14 matches are shown. Add a word to narrow your search.</p>
+            <dl className="grid gap-2 sm:grid-cols-3">
+              <div><dt className="font-medium text-[var(--menu-text)]">Repositories</dt><dd>Switch an open session or reopen a favorite or recent repository.</dd></div>
+              <div><dt className="font-medium text-[var(--menu-text)]">Views</dt><dd>Search a view name to navigate within the active repository.</dd></div>
+              <div><dt className="font-medium text-[var(--menu-text)]">Commands</dt><dd>Try “fetch”, “theme”, “Keyboard shortcuts”, or “Operation Transcript”.</dd></div>
+            </dl>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+              <dt><kbd>{getShortcutBinding("command-palette").replace("Mod+", "Ctrl/⌘")}</kbd></dt><dd>Open command search</dd>
+              <dt><kbd>↑ / ↓</kbd></dt><dd>Move through available results</dd>
+              <dt><kbd>Enter</kbd></dt><dd>Run the selected result</dd>
+              <dt><kbd>Escape</kbd></dt><dd>Close command search while the search field is focused</dd>
+              <dt><kbd>`</kbd></dt><dd>Toggle background Git jobs when not typing</dd>
+            </dl>
+            <p>Global bindings can be changed in Keyboard shortcuts. Repository-only results are unavailable without an open repository. Git actions use the active repository; pull and push open the upstream setup flow when the current branch has no upstream. This search runs GitEye actions, not shell commands.</p>
+          </div>
+        </details>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--menu-line)] px-[var(--space-3)] py-[var(--space-2)] text-[11px] text-[var(--menu-muted)]">
+          <span>{activeRepoPath ? `Active repository · ${basename(activeRepoPath)}` : "Open a repository for Git actions and views"}</span>
+          <span>↑↓ select · Enter run · Esc close</span>
         </div>
       </section>
     </div>
@@ -581,7 +602,7 @@ function PaletteResult({
       }}
       onClick={onRun}
       className={cn(
-        "flex min-h-8 w-full items-center gap-2 rounded-md border px-2.5 py-1 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+        "flex min-h-[var(--size-menu-row)] w-full items-center gap-2 rounded-md border px-2.5 py-[var(--space-menu-row)] text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45",
         active
           ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)]"
           : "border-transparent hover:bg-[var(--menu-hover)]",

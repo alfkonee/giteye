@@ -27,6 +27,7 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
   const setActivityPanelOpen = useAppStore((s) => s.setActivityPanelOpen);
   const toggleActivityPanel = useAppStore((s) => s.toggleActivityPanel);
   const operationTranscript = useNoticeStore((s) => s.operationTranscript);
+  const setTranscriptOpen = useNoticeStore((s) => s.setTranscriptOpen);
   const initMutation = useMutation(gitMutations.initRepository(queryClient, setActiveRepoPath));
   const { data: identity } = useQuery(gitQueries.gitIdentity(activeRepoPath));
   const globalView = route.area === "global" ? route.view : "repo-hub";
@@ -188,28 +189,28 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
       </aside>
 
       {activityPanelOpen && (
-        <aside className="flex w-[320px] shrink-0 flex-col border-r border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)]">
-          <div className="flex items-center justify-between border-b border-[var(--color-border-muted)] px-4 py-3">
-            <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">Activity</h2>
+        <aside aria-label="Activity" data-scenario="application-activity" className="flex w-[320px] max-w-[40vw] shrink-0 flex-col border-r border-[var(--menu-line)] bg-[var(--color-bg-secondary)]">
+          <div className="flex min-h-[var(--size-panel-header)] items-center justify-between gap-2 border-b border-[var(--menu-line)] bg-[var(--menu-surface)] px-[var(--space-3)] py-[var(--space-table-cell)]">
+            <h2 className="text-[13px] font-semibold text-[var(--menu-text)]">Activity <span className="ml-1 font-normal tabular-nums text-[var(--menu-muted)]">{operationTranscript.length}</span></h2>
             <button
               type="button"
               onClick={() => setActivityPanelOpen(false)}
               aria-label="Close activity"
-              className="rounded-md p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
+              className="giteye-btn giteye-btn-ghost giteye-btn-icon giteye-btn-sm text-[var(--menu-muted)]"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto p-3">
+          <div className="min-h-0 flex-1 overflow-y-auto p-[var(--space-2)]">
             {operationTranscript.length === 0 ? (
-              <div className="giteye-card p-4">
+              <div className="rounded-md border border-[var(--color-border-muted)] p-[var(--space-3)]">
                 <p className="text-sm font-medium text-[var(--color-text-primary)]">No operations logged</p>
                 <p className="mt-1 text-xs leading-5 text-[var(--color-text-secondary)]">Git operations triggered while a repository is open will appear here.</p>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="divide-y divide-[var(--color-border-muted)]">
                 {operationTranscript.slice(0, 20).map((entry) => (
-                  <div key={entry.id} className="giteye-card p-3">
+                  <article key={entry.id} data-operation-status={entry.status} className="px-[var(--space-2)] py-[var(--space-3)]">
                     <div className="flex items-center gap-2">
                       <Circle
                         className={cn(
@@ -221,16 +222,24 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
                       />
                       <span className="truncate text-xs font-medium text-[var(--color-text-primary)]">{entry.title}</span>
                     </div>
-                    <p className="mt-1 truncate text-[11px] text-[var(--color-text-secondary)]">{entry.detail}</p>
-                    <div className="mt-1.5 flex items-center justify-between text-[10px] text-[var(--color-text-muted)]">
+                    <p className="mt-1 break-words text-[11px] leading-5 text-[var(--color-text-secondary)]">{entry.detail}</p>
+                    {entry.recoveryHint && <p className="mt-1 border-l-2 border-[var(--color-accent)] pl-2 text-[11px] leading-5 text-[var(--color-text-secondary)]">{entry.recoveryHint}</p>}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-[var(--color-text-muted)]">
+                      <span>{entry.status}</span>
                       <span>{formatRelativeTime(new Date(entry.createdAt).toISOString())}</span>
                       {entry.repoPath && <span className="truncate">{basename(entry.repoPath)}</span>}
                     </div>
-                  </div>
+                  </article>
                 ))}
               </div>
             )}
           </div>
+          <footer className="border-t border-[var(--color-border-muted)] p-[var(--space-3)]">
+            <button type="button" onClick={() => setTranscriptOpen(true)} className="giteye-btn giteye-btn-secondary giteye-btn-sm w-full">
+              Open operation transcript
+            </button>
+            <p className="mt-2 text-[11px] leading-5 text-[var(--color-text-muted)]">Recent outcomes across repositories. {operationTranscript.length > 20 ? "Showing the latest 20." : "Streamed output lives in Command log."}</p>
+          </footer>
         </aside>
       )}
     </>
