@@ -66,6 +66,7 @@ export interface AppStore {
   closeRepoPath: (path: string) => void;
   route: AppRoute;
   setGlobalView: (view: GlobalViewType) => void;
+  openGlobalSecuritySettings: () => void;
   selected: SelectedEntityState;
 
   selectedBranchName: string | null;
@@ -245,6 +246,20 @@ function repositoryViewState(state: AppStore, view: ViewType) {
   };
 }
 
+function globalViewState(
+  state: AppStore,
+  route: Extract<AppRoute, { area: "global" }>,
+) {
+  if (route.view === "settings") {
+    // Only the originating workspace can provide a local Git scope.
+    const sourceRepoPath = state.route.area === "repository"
+      ? state.route.repoPath
+      : state.route.view === "settings" ? state.route.sourceRepoPath : undefined;
+    if (sourceRepoPath) route = { ...route, sourceRepoPath };
+  }
+  return { ...emptyActiveState(), route, activityPanelOpen: false };
+}
+
 export const useAppStore = create<AppStore>((set) => ({
   ...emptyActiveState(),
   openRepoPaths: [],
@@ -253,12 +268,9 @@ export const useAppStore = create<AppStore>((set) => ({
   setActivityPanelOpen: (open) => set({ activityPanelOpen: open }),
   toggleActivityPanel: () =>
     set((state) => ({ activityPanelOpen: !state.activityPanelOpen })),
-  setGlobalView: (view) =>
-    set({
-      ...emptyActiveState(),
-      route: { area: "global", view },
-      activityPanelOpen: false,
-    }),
+  setGlobalView: (view) => set((state) => globalViewState(state, { area: "global", view })),
+  openGlobalSecuritySettings: () =>
+    set((state) => globalViewState(state, { area: "global", view: "settings", section: "security" })),
   setActiveRepoPath: (path) =>
     set((state) => {
       if (!path) {
@@ -290,6 +302,10 @@ export const useAppStore = create<AppStore>((set) => ({
       const { [path]: _closedSession, ...repoSessions } = state.repoSessions;
 
       if (state.activeRepoPath !== path) {
+        if (state.route.area === "global" && state.route.view === "settings" && state.route.sourceRepoPath === path) {
+          const { sourceRepoPath: _closedScope, ...route } = state.route;
+          return { openRepoPaths, repoSessions, route };
+        }
         return { openRepoPaths, repoSessions };
       }
 

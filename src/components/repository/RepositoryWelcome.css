@@ -1,0 +1,110 @@
+.giteye-repository-hub {
+  gap: var(--space-section);
+  padding: var(--space-page);
+}
+
+.giteye-hub-guidance {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.giteye-hub-guidance summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--color-accent);
+  border-radius: 4px;
+}
+
+.giteye-hub-guidance summary:focus-visible,
+.giteye-repository-hub button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.giteye-hub-guidance-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-muted);
+  border-radius: 8px;
+  background: var(--color-bg-secondary);
+}
+
+.giteye-hub-guidance-choices dt {
+  margin-bottom: var(--space-1);
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.giteye-hub-guidance-choices dd {
+  line-height: 1.6;
+}
+
+.giteye-hub-first-repository {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: min(100%, 710px);
+  margin: var(--space-6) auto;
+  padding: calc(var(--space-6) * 2) var(--space-6);
+  text-align: center;
+  background: var(--color-bg-secondary);
+}
+
+.giteye-hub-open-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.giteye-hub-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.giteye-hub-favorite {
+  background: var(--color-bg-secondary);
+}
+
+.giteye-hub-favorite-body {
+  padding: var(--space-4);
+}
+
+.giteye-hub-favorite-body > :first-child {
+  padding-right: 32px;
+}
+
+.giteye-hub-relationship {
+  margin-top: var(--space-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.giteye-hub-row {
+  padding: var(--space-3) var(--space-4);
+}
+
+.giteye-repository-hub .giteye-stat-card {
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: var(--space-2) 0;
+}
+
+.giteye-repository-hub .giteye-stat-card .giteye-icon-tile {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .giteye-hub-guidance-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

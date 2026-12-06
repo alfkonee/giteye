@@ -25,12 +25,13 @@ import { cn } from "../../lib/cn";
 import { useExclusiveMenu } from "../../lib/exclusive-menu";
 import { formatRelativeTime } from "../../lib/format";
 import { LoadingSpinner } from "../common/LoadingSpinner";
-import { appDialog } from "../common/AppDialogProvider";
+import { useAppDialog } from "../common/AppDialogProvider";
 import { getShortcutBinding } from "../../lib/shortcuts";
 import { AppChrome } from "../layout/AppChrome";
 import { AppSidebar, useAppChromeSlots } from "../layout/AppSidebar";
 import { SettingsPlaceholder } from "../settings/SettingsPlaceholder";
 import { Input } from "../ui/Input";
+import "./RepositoryWelcome.css";
 
 type RepositoryCard = {
   name: string;
@@ -88,6 +89,7 @@ export function RepositoryWelcome() {
   const [showAllFavorites, setShowAllFavorites] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
   const queryClient = useQueryClient();
+  const dialog = useAppDialog();
   const setActiveRepoPath = useAppStore((s) => s.setActiveRepoPath);
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
   const route = useAppStore((s) => s.route);
@@ -148,6 +150,8 @@ export function RepositoryWelcome() {
   );
   const { data: hubActivity } = useQuery(gitQueries.hubActivity(activityPaths));
   const commitsThisWeek = (hubActivity ?? []).reduce((sum, entry) => sum + entry.commitsThisWeek, 0);
+  const hasRepositories = (recents?.length ?? 0) > 0 || (favorites?.length ?? 0) > 0;
+  const repositoriesLoading = recentsLoading || favoritesLoading;
 
   const handleOpen = () => {
     const trimmed = path.trim();
@@ -165,6 +169,13 @@ export function RepositoryWelcome() {
   };
 
   const handleInitRepository = async () => {
+    const confirmed = await dialog.confirm({
+      title: "New repository",
+      message: "Choose a folder to initialize with Git.",
+      detail: "Existing files stay in place; Git creates a .git directory in the chosen folder.",
+      confirmLabel: "Choose folder",
+    });
+    if (!confirmed) return;
     const selected = await open({ directory: true, multiple: false, title: "Choose folder for new Git repository" });
     if (selected && typeof selected === "string") {
       setPath(selected);
@@ -173,14 +184,25 @@ export function RepositoryWelcome() {
   };
 
   const handleCloneRepository = async () => {
-    const url = await appDialog.prompt("Enter the repository URL to clone.", "", "Clone repository");
+    const url = await dialog.prompt({
+      title: "Clone repository · 1 of 2",
+      message: "Enter the remote address. HTTPS and SSH URLs are supported.",
+      inputLabel: "Repository URL",
+      placeholder: "https://host/owner/repository.git",
+      detail: "SSH uses your local key and agent. HTTPS uses your configured Git credentials.",
+      allowEmpty: false,
+      confirmLabel: "Choose destination",
+    });
     if (!url?.trim()) return;
 
-    const destination = await appDialog.prompt(
-      "Enter the destination path for the cloned repository.",
-      "",
-      "Clone destination",
-    );
+    const destination = await dialog.prompt({
+      title: "Clone repository · 2 of 2",
+      message: "Choose where to save the local copy. The destination must be empty or not yet exist.",
+      inputLabel: "Destination path",
+      detail: `Remote: ${url.trim()}`,
+      allowEmpty: false,
+      confirmLabel: "Clone",
+    });
     if (!destination?.trim()) return;
 
     cloneMutation.mutate({ url: url.trim(), destination: destination.trim() });
@@ -219,10 +241,14 @@ export function RepositoryWelcome() {
     stalePromptBusyRef.current = true;
     void (async () => {
       try {
-        const confirmed = await appDialog.confirm(
-          `GitEye found ${staleRepositories.length} recent ${staleRepositories.length === 1 ? "repository" : "repositories"} that no longer exist at their saved paths:\n\n${preview}${remaining}\n\nRemove ${staleRepositories.length === 1 ? "this stale entry" : "these stale entries"} from Recents?`,
-          "Remove stale recent repositories?",
-        );
+        const confirmed = await dialog.confirm({
+          title: "Remove stale recent repositories?",
+          message: `These ${staleRepositories.length} recent ${staleRepositories.length === 1 ? "repository folder no longer exists" : "repository folders no longer exist"} at their saved paths:\n\n${preview}${remaining}`,
+          detail: "Only saved Recents entries will be removed. No files or repository history will be deleted.",
+          confirmLabel: "Remove entries",
+          cancelLabel: "Keep entries",
+          tone: "warning",
+        });
         if (!confirmed) return;
         for (const repository of staleRepositories) {
           await removeRecentMutation.mutateAsync(repository.path);
@@ -231,7 +257,7 @@ export function RepositoryWelcome() {
         stalePromptBusyRef.current = false;
       }
     })();
-  }, [globalView, recents, removeRecentMutation]);
+  }, [dialog, globalView, recents, removeRecentMutation]);
   const paletteKeys = getShortcutBinding("command-palette").replace("Mod+", "⌘");
   const errorCount = operationTranscript.filter((entry) => entry.status === "error").length;
 
@@ -252,14 +278,14 @@ export function RepositoryWelcome() {
             {globalView === "settings" ? (
               <SettingsPlaceholder />
             ) : (
-              <div className="mx-auto flex max-w-[1160px] flex-col gap-6 px-6 py-6">
+              <div className="giteye-repository-hub mx-auto flex max-w-[1160px] flex-col">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <h1 className="text-lg font-semibold leading-tight tracking-[-0.02em] text-[var(--color-text-primary)]">
-                      Repository Hub
+                      Your repositories
                     </h1>
                     <p className="mt-1 text-[12.5px] text-[var(--color-text-muted)]">
-                      Manage your local workspaces and connected remote repositories.
+                      {hasRepositories ? "Pick up where you left off." : "Your local workspaces, in one place."}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -267,10 +293,12 @@ export function RepositoryWelcome() {
                       type="button"
                       onClick={() => setShowOpenPanel((visible) => !visible)}
                       aria-expanded={showOpenPanel}
+                      aria-controls="hub-open-repository"
+                      disabled={actionPending}
                       className="giteye-btn giteye-btn-secondary"
                     >
                       <FolderOpen className="h-4 w-4" />
-                      Open
+                      Open folder
                     </button>
                     <button
                       type="button"
@@ -279,7 +307,7 @@ export function RepositoryWelcome() {
                       className="giteye-btn giteye-btn-secondary disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <Plus className="h-4 w-4" />
-                      {initMutation.isPending ? "Creating…" : "New Repo"}
+                      {initMutation.isPending ? "Creating…" : "New repo"}
                     </button>
                     <button
                       type="button"
@@ -292,15 +320,41 @@ export function RepositoryWelcome() {
                     </button>
                   </div>
                 </div>
+                <details className="giteye-hub-guidance">
+                  <summary>First repository? Choose how to begin</summary>
+                  <dl className="giteye-hub-guidance-choices">
+                    <div><dt>Open folder</dt><dd>Use an existing local Git repository, linked worktree, or submodule. Opening does not clone or initialize it.</dd></div>
+                    <div><dt>New repo</dt><dd>Initialize Git in a folder you choose. Existing files stay in place.</dd></div>
+                    <div><dt>Clone</dt><dd>Download a remote repository into an empty or new local destination using your existing Git credentials.</dd></div>
+                  </dl>
+                </details>
+
+                {!repositoriesLoading && !hasRepositories && (
+                  <section className="giteye-hub-first-repository giteye-card" aria-labelledby="hub-first-repository-title">
+                    <GitBranch className="h-8 w-8 text-[var(--color-accent)]" aria-hidden="true" />
+                    <h2 id="hub-first-repository-title" className="text-base font-medium text-[var(--color-text-primary)]">Bring your first repository into focus</h2>
+                    <p className="text-xs text-[var(--color-text-secondary)]">Open an existing folder, start a project, or clone a remote.</p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button type="button" className="giteye-btn giteye-btn-primary" disabled={actionPending} onClick={() => setShowOpenPanel(true)}>Open folder</button>
+                      <button type="button" className="giteye-btn giteye-btn-secondary" disabled={actionPending} onClick={() => void handleInitRepository()}>New repository</button>
+                      <button type="button" className="giteye-btn giteye-btn-secondary" disabled={actionPending} onClick={() => void handleCloneRepository()}>Clone remote</button>
+                    </div>
+                  </section>
+                )}
 
                 {showOpenPanel && (
-                  <div className="giteye-card p-3">
-                    <div className="flex gap-2">
+                  <section id="hub-open-repository" className="giteye-hub-open-panel giteye-card" aria-labelledby="hub-open-title">
+                    <h2 id="hub-open-title" className="text-sm font-medium text-[var(--color-text-primary)]">Open a repository</h2>
+                    <p className="text-xs text-[var(--color-text-secondary)]">Use a local Git folder, linked worktree, or submodule.</p>
+                    <label htmlFor="hub-repository-path" className="text-xs text-[var(--color-text-secondary)]">Repository path</label>
+                    <div className="flex flex-wrap gap-2">
                       <div className="relative min-w-0 flex-1">
                         <Input
+                          id="hub-repository-path"
+                          autoFocus
                           value={path}
                           onChange={(event) => setPath(event.target.value)}
-                          onKeyDown={(event) => event.key === "Enter" && handleOpen()}
+                          onKeyDown={(event) => event.key === "Enter" && !actionPending && handleOpen()}
                           placeholder="/path/to/git/repository"
                           leadingIcon={<Search className="h-4 w-4" />}
                           className="h-9 w-full"
@@ -310,6 +364,7 @@ export function RepositoryWelcome() {
                         type="button"
                         onClick={() => void handleBrowse()}
                         className="giteye-btn giteye-btn-secondary shrink-0"
+                        disabled={actionPending}
                         aria-label="Browse for repository folder"
                       >
                         <FolderOpen className="h-4 w-4" />
@@ -324,26 +379,32 @@ export function RepositoryWelcome() {
                         {openMutation.isPending ? "Opening…" : "Open"}
                       </button>
                     </div>
-                    {actionError && <p className="mt-2 text-xs text-[var(--color-danger)]">{formatAppError(actionError)}</p>}
-                  </div>
+                    <p className="text-xs text-[var(--color-text-muted)]">Press Enter to open. Not a Git repository yet? Choose New repo instead.</p>
+                  </section>
                 )}
+                {actionError && <p role="alert" className="text-xs text-[var(--color-danger)]">{formatAppError(actionError)}</p>}
+
+                {(repositoriesLoading || hasRepositories) && <>
 
                 <div className="flex items-center gap-2 border-b border-[var(--color-border-muted)] pb-4">
                   <Input
                     ref={searchInputRef}
                     value={repoSearch}
                     onChange={(event) => setRepoSearch(event.target.value)}
-                    placeholder="Filter repositories by name, path, or tag…"
+                    aria-label="Search repositories by name or path"
+                    placeholder="Search repositories by name or path…"
                     leadingIcon={<Search className="h-4 w-4" />}
                     containerClassName="h-9 min-w-0 flex-1"
                     className="h-9 w-full"
                   />
-                  <div className="giteye-segmented shrink-0" role="group" aria-label="Favorites layout">
+                  {repoSearch && <button type="button" className="giteye-btn giteye-btn-ghost" onClick={() => { setRepoSearch(""); searchInputRef.current?.focus(); }}>Clear</button>}
+                  <div className="giteye-segmented shrink-0" role="group" aria-label="Repository layout">
                     <button
                       type="button"
                       data-state={viewMode === "grid" ? "active" : undefined}
                       onClick={() => setViewMode("grid")}
                       aria-label="Card view"
+                      aria-pressed={viewMode === "grid"}
                       title="Card view"
                     >
                       <LayoutGrid className="h-3.5 w-3.5" />
@@ -353,6 +414,7 @@ export function RepositoryWelcome() {
                       data-state={viewMode === "list" ? "active" : undefined}
                       onClick={() => setViewMode("list")}
                       aria-label="List view"
+                      aria-pressed={viewMode === "list"}
                       title="List view"
                     >
                       <List className="h-3.5 w-3.5" />
@@ -364,9 +426,9 @@ export function RepositoryWelcome() {
                   <div className="mb-3 flex items-center justify-between">
                     <h2 className="giteye-section-title">
                       <Star className="h-4 w-4 text-[var(--color-star)]" />
-                      Favorite Repositories
+                      Favorites <span className="giteye-hub-count">{favoriteRepos.length}</span>
                     </h2>
-                    {favoriteRepos.length > 0 && (
+                    {viewMode === "grid" && favoriteRepos.length > 3 && (
                       <button
                         type="button"
                         className="giteye-link"
@@ -383,8 +445,8 @@ export function RepositoryWelcome() {
                   ) : favoriteRepos.length === 0 ? (
                     <div className="giteye-card flex h-40 flex-col items-center justify-center px-5 text-center">
                       <Star className="mb-2 h-6 w-6 text-[var(--color-text-muted)]" />
-                      <p className="text-sm font-medium text-[var(--color-text-primary)]">No favorites yet</p>
-                      <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Star a repository to pin it here.</p>
+                      <p className="text-sm font-medium text-[var(--color-text-primary)]">{repoSearchLower ? "No matching favorites" : "No favorites yet"}</p>
+                      <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{repoSearchLower ? "Try another repository name or path." : "Star a repository to pin it here."}</p>
                     </div>
                   ) : viewMode === "grid" ? (
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -405,7 +467,7 @@ export function RepositoryWelcome() {
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <h2 className="giteye-section-title">
                       <History className="h-4 w-4 text-[var(--color-text-muted)]" />
-                      Recent Workspaces
+                      Recently opened <span className="giteye-hub-count">{recentRepos.length}{repoSearchLower ? " matches" : ""}</span>
                     </h2>
                     <span className="flex items-center gap-3 text-[11px] text-[var(--color-text-muted)]">
                       <span className="flex items-center gap-1.5">
@@ -426,8 +488,8 @@ export function RepositoryWelcome() {
                     ) : displayedRecentRepos.length === 0 ? (
                       <div className="flex h-40 flex-col items-center justify-center px-5 text-center">
                         <GitBranch className="mb-2 h-6 w-6 text-[var(--color-text-muted)]" />
-                        <p className="text-sm font-medium text-[var(--color-text-primary)]">No recent repositories</p>
-                        <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Open a local Git repository to pin it here.</p>
+                        <p className="text-sm font-medium text-[var(--color-text-primary)]">{repoSearchLower ? "No matching recent repositories" : "No recent repositories"}</p>
+                        <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{repoSearchLower ? "Try another repository name or path." : "Open a local Git repository to see it here."}</p>
                       </div>
                     ) : (
                       displayedRecentRepos.map((repo) => (
@@ -455,6 +517,9 @@ export function RepositoryWelcome() {
                   )}
                 </section>
 
+                </>}
+
+                {hasRepositories && <>
                 <div className="h-px bg-[var(--color-border-muted)]" />
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -465,7 +530,7 @@ export function RepositoryWelcome() {
                     <span className="min-w-0">
                       <span className="block text-[13px] font-semibold text-[var(--color-text-primary)]">System Health</span>
                       <span className="giteye-mono block truncate text-[11px] text-[var(--color-text-muted)]">
-                        {toolchain?.git.installed ? `Git v${(toolchain.git.version ?? "").replace(/^git version\s+/i, "") || "unknown"} Installed` : "Git not installed"}
+                        {toolchain ? (toolchain.git.installed ? `Git v${(toolchain.git.version ?? "").replace(/^git version\s+/i, "") || "unknown"} installed` : "Git not installed") : "Checking Git…"}
                       </span>
                     </span>
                   </div>
@@ -492,6 +557,7 @@ export function RepositoryWelcome() {
                     </span>
                   </div>
                 </div>
+                </>}
               </div>
             )}
           </div>
@@ -549,20 +615,14 @@ function FavoriteCard({
 }) {
   const timestamp = repo.lastOpenedAt ?? repo.favoritedAt;
   return (
-    <article className="giteye-card relative">
-      <button type="button" onClick={() => onOpen(repo.path)} className="block w-full text-left">
-        <RepoThumb seed={repo.path} />
-        <span className="block p-4">
+    <article className="giteye-card giteye-hub-favorite relative">
+      <button type="button" onClick={() => onOpen(repo.path)} className="block w-full text-left" title={repo.path}>
+        <span className="giteye-hub-favorite-body block">
           <span className="block truncate text-[15px] font-semibold text-[var(--color-text-primary)]">
-            {repo.parentName ? `${repo.parentName} | ${repo.name}` : repo.name}
+            {repo.parentName ? `${repo.parentName} / ${repo.name}` : repo.name}
           </span>
           <span className="giteye-mono mt-0.5 block truncate text-[11px] text-[var(--color-text-muted)]">{repo.path}</span>
-          {(repo.relationshipKind || repo.parentName) && (
-            <span className="mt-2.5 flex flex-wrap gap-1.5">
-              {repo.relationshipKind && <span className="giteye-chip capitalize">{repo.relationshipKind}</span>}
-              {repo.parentName && <span className="giteye-chip">{repo.parentName}</span>}
-            </span>
-          )}
+          <RepositoryRelationship repo={repo} />
           <span className="mt-3 flex items-center justify-between border-t border-[var(--color-border-muted)] pt-2.5 text-[11px] text-[var(--color-text-muted)]">
             <span className="giteye-mono flex min-w-0 items-center gap-1.5 text-[var(--color-accent)]">
               <GitBranch className="h-3 w-3 shrink-0" />
@@ -580,7 +640,7 @@ function FavoriteCard({
         aria-label={`Remove ${repo.name} from favorites`}
         title="Remove from favorites"
         onClick={() => onSetFavorite(repo, false)}
-        className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-bg-elevated)] text-[var(--color-star)] shadow-[var(--shadow-soft)] hover:opacity-80"
+        className="giteye-hub-favorite-star absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full text-[var(--color-star)] hover:bg-[var(--color-bg-hover)]"
       >
         <Star className="h-3.5 w-3.5 fill-current" />
       </button>
@@ -598,22 +658,24 @@ function FavoriteRow({
   onSetFavorite: (repo: RepositoryCard, favorite: boolean) => void;
 }) {
   return (
-    <div className="group flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--color-bg-hover)]">
-      <button type="button" onClick={() => onOpen(repo.path)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+    <div className="giteye-hub-row group flex items-center gap-3 hover:bg-[var(--color-bg-hover)]">
+      <button type="button" onClick={() => onOpen(repo.path)} className="flex min-w-0 flex-1 items-center gap-3 text-left" title={repo.path}>
         <span className="giteye-icon-tile" data-tone="star">
           <Star className="h-4 w-4 fill-current" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-semibold text-[var(--color-text-primary)]">
-            {repo.parentName ? `${repo.parentName} | ${repo.name}` : repo.name}
+            {repo.parentName ? `${repo.parentName} / ${repo.name}` : repo.name}
           </span>
           <span className="giteye-mono block truncate text-[11px] text-[var(--color-text-muted)]">{repo.path}</span>
+          <RepositoryRelationship repo={repo} />
         </span>
       </button>
       <span className="giteye-mono hidden w-40 shrink-0 items-center gap-1.5 text-[11.5px] text-[var(--color-text-secondary)] sm:flex">
         <GitBranch className="h-3 w-3 shrink-0" />
         <span className="truncate">{repo.currentBranch ?? "—"}</span>
       </span>
+      <span className="hidden shrink-0 text-[11px] text-[var(--color-text-muted)] md:block">{repo.lastOpenedAt ? formatRelativeTime(repo.lastOpenedAt) : "—"}</span>
       <button
         type="button"
         aria-label={`Remove ${repo.name} from favorites`}
@@ -665,7 +727,10 @@ function RecentRow({
       });
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
     };
     updatePosition();
     window.addEventListener("resize", updatePosition);
@@ -677,19 +742,24 @@ function RecentRow({
       window.removeEventListener("keydown", closeOnEscape);
     };
   }, [menuOpen]);
+  const menuPlaced = menuPosition !== null;
+  useLayoutEffect(() => {
+    if (menuOpen && menuPlaced) menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [menuOpen, menuPlaced]);
 
   return (
-    <div className="group relative flex items-center gap-3 px-4 py-3 hover:bg-[var(--color-bg-hover)]">
-      <button type="button" onClick={() => onOpen(repo.path)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+    <div className="giteye-hub-row group relative flex items-center gap-3 hover:bg-[var(--color-bg-hover)]">
+      <button type="button" onClick={() => onOpen(repo.path)} className="flex min-w-0 flex-1 items-center gap-3 text-left" title={repo.path}>
         <span className="giteye-icon-tile">
           <FolderOpen className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-[var(--color-text-primary)]">
-            <span className="truncate">{repo.parentName ? `${repo.parentName} | ${repo.name}` : repo.name}</span>
+            <span className="truncate">{repo.parentName ? `${repo.parentName} / ${repo.name}` : repo.name}</span>
             {isFavorite && <Star className="h-3.5 w-3.5 shrink-0 fill-current text-[var(--color-star)]" />}
           </span>
           <span className="giteye-mono block truncate text-[11px] text-[var(--color-text-muted)]">{repo.path}</span>
+          <RepositoryRelationship repo={repo} />
         </span>
       </button>
       <span className="hidden w-44 shrink-0 flex-col items-end sm:flex">
@@ -721,6 +791,7 @@ function RecentRow({
           aria-label={`More actions for ${repo.name}`}
           title="More actions"
           aria-expanded={menuOpen}
+          aria-haspopup="menu"
           onClick={() => setMenuOpen((visible) => !visible)}
           className="giteye-btn giteye-btn-ghost giteye-btn-icon giteye-btn-sm text-[var(--color-text-muted)] opacity-70 hover:text-[var(--color-text-primary)] focus-visible:opacity-100 group-hover:opacity-100"
         >
@@ -733,10 +804,21 @@ function RecentRow({
                 ref={menuRef}
                 role="menu"
                 aria-label={`Actions for ${repo.name}`}
-                className="giteye-context-menu fixed w-52 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-elevated)]"
+                className="giteye-context-menu fixed w-56"
                 style={menuPosition ?? { left: 0, top: 0, visibility: "hidden" }}
                 onMouseDown={(event) => event.stopPropagation()}
+                onKeyDown={(event) => {
+                  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+                  event.preventDefault();
+                  const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+                  const index = items.indexOf(document.activeElement as HTMLButtonElement);
+                  const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+                  items[next]?.focus();
+                }}
               >
+                <div className="px-3 py-2 text-[11px] text-[var(--menu-muted)]">Repository actions</div>
+                <button type="button" role="menuitem" className="giteye-menu-item w-full text-left" onClick={() => { setMenuOpen(false); onOpen(repo.path); }}>Open repository</button>
+                <button type="button" role="menuitem" className="giteye-menu-item w-full text-left" onClick={() => { setMenuOpen(false); onSetFavorite(repo, !isFavorite); }}>{isFavorite ? "Remove from favorites" : "Add to favorites"}</button>
                 <button
                   type="button"
                   role="menuitem"
@@ -744,7 +826,7 @@ function RecentRow({
                     setMenuOpen(false);
                     void navigator.clipboard.writeText(repo.path);
                   }}
-                  className="giteye-menu-item flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]"
+                  className="giteye-menu-item w-full text-left"
                 >
                   Copy Path
                 </button>
@@ -755,7 +837,7 @@ function RecentRow({
                     setMenuOpen(false);
                     onRemoveRecent(repo.path);
                   }}
-                  className="giteye-menu-item flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[var(--color-danger)] hover:bg-[var(--color-bg-hover)]"
+                  className="giteye-menu-item w-full text-left text-[var(--menu-danger)]"
                 >
                   Remove from Recents
                 </button>
@@ -768,62 +850,14 @@ function RecentRow({
   );
 }
 
-function RepoThumb({ seed }: { seed: string }) {
-  const elements = useMemo(() => {
-    const random = seededRandom(hashString(seed));
-    const nodes = Array.from({ length: 7 }, () => ({
-      x: 16 + Math.round(random() * 288),
-      y: 12 + Math.round(random() * 72),
-      tone: random() > 0.5 ? "accent" : "success",
-      square: random() > 0.75,
-    }));
-    const links = nodes.slice(1).map((node, index) => {
-      const previous = nodes[index];
-      const midX = Math.round((previous.x + node.x) / 2);
-      return `M ${previous.x} ${previous.y} H ${midX} V ${node.y} H ${node.x}`;
-    });
-    return { nodes, links };
-  }, [seed]);
-
+function RepositoryRelationship({ repo }: { repo: RepositoryCard }) {
   return (
-    <svg className="giteye-thumb" viewBox="0 0 320 96" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      {elements.links.map((d, index) => (
-        <path
-          key={index}
-          d={d}
-          fill="none"
-          stroke={index % 2 === 0 ? "var(--color-accent)" : "var(--color-success)"}
-          strokeOpacity="0.3"
-          strokeWidth="1"
-        />
-      ))}
-      {elements.nodes.map((node, index) => {
-        const stroke = node.tone === "accent" ? "var(--color-accent)" : "var(--color-success)";
-        return node.square ? (
-          <rect key={index} x={node.x - 3} y={node.y - 3} width="6" height="6" fill="none" stroke={stroke} strokeOpacity="0.55" />
-        ) : (
-          <circle key={index} cx={node.x} cy={node.y} r="3" fill="none" stroke={stroke} strokeOpacity="0.55" />
-        );
-      })}
-    </svg>
+    <span className="giteye-hub-relationship block text-[11px] text-[var(--color-text-muted)]">
+      {repo.relationshipKind
+        ? `${repo.relationshipKind === "submodule" ? "Submodule" : "Worktree"}${repo.parentName ? ` · ${repo.parentName}` : ""}`
+        : repo.parentName ? `Related to ${repo.parentName}` : "Root repository"}
+    </span>
   );
-}
-
-function hashString(value: string): number {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
-function seededRandom(seed: number) {
-  let state = seed || 1;
-  return () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
 }
 
 
