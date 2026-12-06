@@ -1,21 +1,19 @@
-# Quiet Workspace: native verification checkpoint
+# Quiet Workspace: Linux native verification
 
-**Not release sign-off.** On Linux, 96 of the 105 atlas screens passed in light standard, light compact, dark standard and dark compact on their latest recorded attempts. Across the 420 screen/mode combinations, 405 last passed, nine last failed and six were skipped after a shared setup failure. Earlier passes do not override later failures. The counts span the integration runs, not a single all-green run on the final binary.
+**105 screens passed in all four appearance modes.** Each of the 420 screen/mode combinations has a passing native GitEye check on its latest recorded attempt: light standard, light compact, dark standard and dark compact. This is cumulative integration evidence, not a single run of 420 cases on one binary. The closing round verified the 15 outstanding combinations across nine screens; the earlier 405 were checked against their original reports.
 
-| Screen | Mode(s) not signed off | What remains to prove |
+| Screen | Closing-round modes | Verified behavior |
 | --- | --- | --- |
-| Worktrees | Dark standard | Selecting the current worktree must show Remove disabled. |
-| Git LFS tracking | Light standard | Keep the requested appearance through the check. The corrected native backend showed `*.bin` from `.gitattributes` in the other three modes. |
-| Archaeology: lost commits | Dark standard | Verify the result without losing the requested appearance. |
-| Create branch | Dark standard | Open the action for the selected published branch. |
-| Interactive rebase plan | All four | The annotated-todo parser passes its Rust regression. The rebuilt app did not finish test setup, so Autosquash still needs native UI confirmation. |
-| Reset preview | All four on the final attempt | Soft, mixed and hard previews previously passed in dark compact. In another run the History row could not be found between previews; the final isolated retry timed out during setup. No reset was confirmed. |
-| Repository Hub list | Light standard | Recheck the action on the linked worktree row. |
-| Command log | Dark compact | Reopen the log through the command palette. |
-| Keyboard shortcuts | Light compact | Open the shortcut reference through the command palette. |
+| Worktrees | Dark standard | Selecting the current worktree disables Remove. |
+| Git LFS tracking | Light standard | The Tracking & locks screen shows `*.bin` from `.gitattributes`. |
+| Archaeology: lost commits | Dark standard | The lost-commit result remains visible in the requested appearance. |
+| Create branch | Dark standard | The published branch’s action opens with the selected branch as its source. |
+| Interactive rebase plan | All four | Autosquash places the fixup under its target. Reordering and adding explicit exec and break steps change only the draft. Cancelling Apply and reverting leaves the original todo untouched. |
+| Reset preview | All four | Soft, mixed and hard previews identify the target, affected file and mode-specific consequences. All were cancelled; HEAD, index and working-tree diff remained unchanged. |
+| Repository Hub list | Light standard | Linked worktree and submodule relationships are identified and the linked worktree row is actionable. |
+| Command log | Dark compact | The command palette opens the log; filtering finds the local fixture fetch, its command and exit status. |
+| Keyboard shortcuts | Light compact | The palette opens the reference. Cancelling recording preserves a binding; a conflicting assignment is identified and the default restored. |
 
-The setup failures for interactive rebase and reset each left three modes not run. The other seven listed screens each had a single failed mode. Keep these cells open until the actual control and final appearance assertions pass together.
-
-The frontend production build passed, as did 104 affected frontend tests (20 files). The debug native binary built; 10 rebase, seven LFS and six worktree tests passed. These runs cover real repository work in disposable fixtures. GitHub data and the conflict proposal response were synthetic; no real review was posted, model called, or toolchain installed. This is not evidence of Windows or macOS window-manager behavior.
+**Checks:** the frontend production build and native debug build passed, as did 104 affected frontend tests and 24 Rust tests (11 rebase, seven LFS, six worktree). The UI checks used real Git operations in disposable repositories. Provider data and the conflict proposal response were synthetic; no review was posted, model called, or toolchain installed. This evidence does not cover native Windows or macOS window-manager behavior.
 
 See [the atlas](atlas/index.html) for the design and [native verification instructions](README.md#final-verification--native-application) to reproduce the checks. Raw reports are private and intentionally excluded from the repository.

@@ -256,7 +256,7 @@ export const scenarios = [
           const added = [...(patch?.querySelectorAll('[data-line][data-line-type="change-addition"]') ?? [])];
           const context = [...(patch?.querySelectorAll('[data-line][data-line-type="context"]') ?? [])];
           if (added.some((row) => row.textContent.includes("current change")) &&
-              context.some((row) => row.textContent.includes("incoming change"))) return true;
+            context.some((row) => row.textContent.includes("incoming change"))) return true;
           const fallback = host?.querySelector(".giteye-diff-fallback");
           return Boolean(fallback?.textContent.includes("+current change") && fallback.textContent.includes(" incoming change"));
         }, diff);
@@ -345,6 +345,19 @@ export const scenarios = [
       await choose(ctx, plan, "Revert draft");
       await contains(ctx, `${plan} [data-rebase-row="2"]`, "Review rebase step 2");
       await ctx.assert({ selector: `${plan} button:disabled`, text: "Apply plan" });
+      await choose(ctx, plan, "Add exec");
+      await expectDialog(ctx, "Add exec step", "when you Continue");
+      await ctx.assert({ selector: `${dialog} button:disabled`, text: "Add to draft" });
+      await ctx.fill({ selector: `${dialog} input` }, "git --version");
+      await choose(ctx, dialog, "Add to draft");
+      await contains(ctx, `${plan} [data-rebase-row="5"]`, "git --version");
+      await choose(ctx, plan, "Add break");
+      await contains(ctx, `${plan} [data-rebase-row="6"]`, "break");
+      await choose(ctx, plan, "Apply plan");
+      await expectDialog(ctx, "Apply rebase plan?", "exec runs commands");
+      await cancel(ctx);
+      await choose(ctx, plan, "Revert draft");
+      await ctx.assert({ selector: `${plan} [data-rebase-row="5"]`, count: 0 });
       await closeResolver(ctx);
     },
   },

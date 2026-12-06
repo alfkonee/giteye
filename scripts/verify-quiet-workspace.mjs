@@ -42,6 +42,7 @@ GITEYE_TAURI_MCP_ISOLATED=1 after attestation. The adapter must check the exact
 bundle ID before dispatch, honor cancellation, and close only its connection.
 
 Add-on API: export scenarios=[{id,fixture:"name",async run(ctx){...}}].
+Normal profile setup saves the requested theme to the disposable app settings.
 Use fixture:null to skip repository activation; profileSetup:"preconfigured"
 skips profile setup and overlay cleanup but still asserts actual theme and
 density. Use these for individually launched startup-gated states. Dismiss
@@ -194,10 +195,12 @@ async function resolveSetupModules() {
   };
   const app = await importsOf(dependency(await importsOf(new URL(entry.src)), /\/app\/App\.tsx$/));
   const providers = await importsOf(dependency(app, /\/app\/providers\.tsx$/));
+  const settings = await importsOf(dependency(providers, /\/lib\/app-settings-sync\.tsx$/));
   const palette = await importsOf(dependency(providers, /\/CommandPalette\.tsx$/));
   return {
     store: dependency(app, /\/stores\/app-store\.ts$/).href,
     density: dependency(app, /\/lib\/density\.ts$/).href,
+    settingsApi: dependency(settings, /\/lib\/tauri-api\.ts$/).href,
     views: dependency(palette, /\/lib\/view-registry\.tsx$/).href,
     git: dependency(providers, /\/lib\/git-data\.ts$/).href,
     reactQuery: dependency(providers, /\/(?:@tanstack_react-query\.js|@tanstack\/react-query\/build\/[^/]+\/index\.js)$/).href,
@@ -214,7 +217,12 @@ async function workspaceSetup({ modules, action, value, overlays }) {
   }
   if (action === "profile") {
     const { theme, density } = value;
-    if (state.theme !== theme) state.setTheme(theme);
+    // setTheme updates the store immediately, but AppSettingsSync saves later.
+    // Persist first so a preference reload cannot restore the previous theme.
+    const { gitApi } = await import(modules.settingsApi);
+    const persisted = await gitApi.getAppSettings();
+    if (persisted.theme !== theme) await gitApi.saveAppSettings({ ...persisted, theme });
+    if (useAppStore.getState().theme !== theme) state.setTheme(theme);
     if (document.documentElement.dataset.density !== density) {
       const { toggleCompactDensity } = await import(modules.density);
       toggleCompactDensity();
