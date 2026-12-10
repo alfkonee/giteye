@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { gitApi } from "../../lib/tauri-api";
-import { invalidateGitState } from "../../lib/git-data";
+import { gitQueries, invalidateGitState } from "../../lib/git-data";
 import { formatAppError } from "../../lib/app-error";
 import { todoEqual, useConflictStore } from "../../stores/conflict-store";
 import type { RebaseTodoItem } from "../../types/git";
 import { Button, Select } from "../ui";
-import { appDialog } from "../common/AppDialogProvider";
+import { appDialog, useAppDialog } from "../common/AppDialogProvider";
 
 const shortHash = (commit: string | null | undefined) =>
   commit ? commit.slice(0, 7) : "—";
@@ -17,62 +17,52 @@ const REBASE_ACTIONS = [
   "edit",
   "squash",
   "fixup",
-  "exec",
-  "break",
   "drop",
 ];
 
-const normalizeSubject = (message: string) =>
-  message
-    .replace(/^(fixup|squash|amend)!\s+/i, "")
-    .replace(/^\[[^\]]+\]\s*/, "")
-    .trim()
-    .toLowerCase();
-
-const autosquashDirective = (message: string) => {
-  const match = /^(fixup|squash|amend)!\s+(.+)$/i.exec(message.trim());
-  if (!match) return null;
-
-  return {
-    action: match[1].toLowerCase() === "squash" ? "squash" : "fixup",
-    target: normalizeSubject(match[2]),
-  };
-};
+const REBASE_COMMIT_ACTION =
+  /^(pick|p|revert|reword|r|edit|e|squash|s|fixup|f|drop|d)$/;
+const REBASE_PICK_ACTION = /^(pick|p)$/;
+const AUTOSQUASH_TARGET_ACTION = /^(pick|p|reword|r|edit|e)$/;
 
 function autosquashTodo(items: RebaseTodoItem[]) {
-  const decorated = items.map((item, index) => {
-    const directive = autosquashDirective(item.message);
-    return {
-      item: directive ? { ...item, action: directive.action } : item,
-      index,
-      directive,
-      placed: false,
-    };
-  });
+  type Entry = { item: RebaseTodoItem; followups?: RebaseTodoItem[] };
+  const targets = new Map<string, Entry>();
+  const entries: Entry[] = [];
+  let changed = false;
 
-  const result: RebaseTodoItem[] = [];
-  for (const entry of decorated) {
-    if (entry.directive) continue;
-
-    entry.placed = true;
-    result.push(entry.item);
-
-    const subject = normalizeSubject(entry.item.message);
-    for (const candidate of decorated) {
-      if (!candidate.placed && candidate.directive?.target === subject) {
-        candidate.placed = true;
-        result.push(candidate.item);
+  for (const item of items) {
+    if (REBASE_PICK_ACTION.test(item.action)) {
+      const match = /^(fixup|squash|amend)! (.+)$/.exec(item.message);
+      const target = match && targets.get(match[2].trimStart());
+      if (target) {
+        const action = match[1] === "squash" ? "squash" : "fixup";
+        const raw =
+          match[1] === "amend"
+            ? item.raw.replace(/^([ \t]*)(?:pick|p)([ \t]+)/, "$1fixup -C$2")
+            : item.raw;
+        (target.followups ??= []).push({ ...item, action, raw });
+        changed = true;
+        continue;
       }
     }
-  }
 
-  for (const entry of decorated) {
-    if (!entry.placed) {
-      entry.placed = true;
-      result.push(entry.item);
+    const entry = { item };
+    entries.push(entry);
+    if (AUTOSQUASH_TARGET_ACTION.test(item.action)) {
+      if (!targets.has(item.message)) targets.set(item.message, entry);
+    } else {
+      // Leave other Git directives in place rather than moving commits across them.
+      targets.clear();
     }
   }
 
+  if (!changed) return null;
+  const result: RebaseTodoItem[] = [];
+  for (const { item, followups } of entries) {
+    result.push(item);
+    if (followups) result.push(...followups);
+  }
   return result;
 }
 
@@ -148,6 +138,8 @@ function TodoRow({
   canMoveDown,
   onActionChange,
   onMove,
+  onEditExec,
+  onRemove,
 }: {
   item: RebaseTodoItem;
   index: number;
@@ -156,16 +148,26 @@ function TodoRow({
   canMoveDown?: boolean;
   onActionChange?: (action: string) => void;
   onMove?: (direction: -1 | 1) => void;
+  onEditExec?: () => void;
+  onRemove?: () => void;
 }) {
+  const canChangeAction = !item.completed && REBASE_COMMIT_ACTION.test(item.action);
+  const isExec = /^(exec|x)$/.test(item.action);
+  const canRemove = !item.completed && /^(exec|x|break|b)$/.test(item.action);
+  const actions = REBASE_ACTIONS.includes(item.action)
+    ? REBASE_ACTIONS
+    : [item.action, ...REBASE_ACTIONS];
   return (
     <div
-      className={`border-t border-[var(--color-border-muted)] px-3 py-2 text-xs ${!item.completed ? "bg-[var(--color-bg-selected-muted)]" : ""}`}
+      data-rebase-row={index + 1}
+      data-rebase-completed={item.completed ? "true" : "false"}
+      className={`border-t border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-2)] text-xs ${!item.completed ? "bg-[var(--color-bg-selected-muted)]" : ""}`}
     >
-      <div className="flex items-center gap-2">
-        <span className="w-6 shrink-0 text-right font-mono text-[var(--color-text-muted)]">
+      <div className="flex flex-wrap items-center gap-[var(--space-1)]">
+        <span className="w-4 shrink-0 text-right font-mono text-[var(--color-text-muted)]">
           {index + 1}
         </span>
-        {item.completed ? (
+        {!canChangeAction ? (
           <span className="rounded border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-2 py-0.5 text-[var(--color-text-muted)]">
             {item.action}
           </span>
@@ -174,12 +176,12 @@ function TodoRow({
             value={item.action}
             disabled={disabled}
             onValueChange={(action) => onActionChange?.(action)}
-            options={REBASE_ACTIONS.map((action) => ({
+            options={actions.map((action) => ({
               value: action,
               label: action,
             }))}
             size="sm"
-            className="w-[92px] shrink-0"
+            className="w-[80px] shrink-0"
             ariaLabel={`Action for ${item.message}`}
           />
         )}
@@ -187,6 +189,28 @@ function TodoRow({
           {shortHash(item.commit)}
         </span>
         <span className="flex shrink-0 gap-0.5">
+          {!item.completed && isExec && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              onClick={onEditExec}
+              aria-label={`Edit exec step ${index + 1}`}
+            >
+              Edit
+            </Button>
+          )}
+          {canRemove && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              onClick={onRemove}
+              aria-label={`Remove ${isExec ? "exec" : "break"} step ${index + 1}`}
+            >
+              Remove
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -225,15 +249,29 @@ export function RebaseTodo({
   disabled: boolean;
 }) {
   const session = useConflictStore((state) => state.sessions[repoPath]);
+  const draft = session?.todoDraft;
   const queryClient = useQueryClient();
+  const dialogs = useAppDialog();
   const [error, setError] = useState<string | null>(null);
+  const autosquashed = useMemo(
+    () => (draft ? autosquashTodo(draft) : null),
+    [draft],
+  );
   const update = useMutation({
-    mutationFn: async (items: RebaseTodoItem[]) => {
+    mutationFn: async ({
+      items,
+      operationId,
+      saved,
+    }: {
+      items: RebaseTodoItem[];
+      operationId: string;
+      saved: RebaseTodoItem[];
+    }) => {
       const snapshot = await gitApi.getOperationSummary(repoPath);
       if (
-        !session ||
-        snapshot.id !== session.operationId ||
-        !todoEqual(snapshot.rebase.todo, session.todoSaved)
+        snapshot.id !== operationId ||
+        !todoEqual(snapshot.rebase.todo, saved) ||
+        snapshot.rebase.todo.some((item, index) => item.raw !== saved[index].raw)
       ) {
         throw new Error(
           "The rebase plan changed externally. Revert the draft to the latest plan before applying.",
@@ -245,14 +283,20 @@ export function RebaseTodo({
       useConflictStore
         .getState()
         .updateSession(repoPath, (current) => ({ ...current, pending: true })),
-    onSuccess: async (_result, items) => {
-      useConflictStore
-        .getState()
-        .updateSession(repoPath, (current) => ({
-          ...current,
-          todoSaved: items,
-        }));
+    onSuccess: async (_result, { items, operationId }) => {
+      const store = useConflictStore.getState();
+      store.updateSession(repoPath, (current) =>
+        current.operationId === operationId
+          ? { ...current, todoSaved: items }
+          : current,
+      );
       await invalidateGitState(queryClient, repoPath);
+      const fresh = queryClient.getQueryData(
+        gitQueries.operationSummary(repoPath).queryKey,
+      );
+      if (fresh?.id === operationId && todoEqual(fresh.rebase.todo, items)) {
+        store.sync(repoPath, fresh);
+      }
     },
     onError: (cause) => setError(formatAppError(cause)),
     onSettled: () =>
@@ -260,44 +304,101 @@ export function RebaseTodo({
         .getState()
         .updateSession(repoPath, (current) => ({ ...current, pending: false })),
   });
-  if (!session || !session.snapshot.rebase.inProgress) return null;
-  const draft = session.todoDraft;
+  const blocked = useRef(false);
+  blocked.current = disabled || Boolean(session?.pending) || update.isPending;
+  if (!session || !draft || !session.snapshot.rebase.inProgress) return null;
   const done = session.snapshot.rebase.done;
   const dirty = !todoEqual(draft, session.todoSaved);
-  const pending = disabled || update.isPending;
+  const pending = blocked.current;
   const setDraft = (items: RebaseTodoItem[]) =>
-    useConflictStore
-      .getState()
-      .updateSession(repoPath, (current) => ({ ...current, todoDraft: items }));
+    useConflictStore.getState().updateSession(repoPath, (current) => {
+      if (blocked.current || current.pending) return current;
+      if (
+        current.operationId !== session.operationId ||
+        !todoEqual(current.todoDraft, draft) ||
+        current.todoDraft.some((item, index) => item.raw !== draft[index].raw) ||
+        !todoEqual(current.snapshot.rebase.todo, session.snapshot.rebase.todo) ||
+        current.snapshot.rebase.todo.some(
+          (item, index) => item.raw !== session.snapshot.rebase.todo[index].raw,
+        )
+      ) {
+        setError("The rebase plan changed. Reopen the step editor and try again.");
+        return current;
+      }
+      return { ...current, todoDraft: items };
+    });
+  const addDirective = (action: "exec" | "break", message = "") => {
+    if (pending) return;
+    setDraft([
+      ...draft,
+      { action, commit: "", message, raw: "", completed: false },
+    ]);
+  };
+  const editExec = async (index?: number) => {
+    if (pending) return;
+    const item = index === undefined ? undefined : draft[index];
+    if (index !== undefined && (!item || item.completed || !/^(exec|x)$/.test(item.action))) return;
+    const input = await dialogs.prompt({
+      title: item ? "Edit exec step" : "Add exec step",
+      message: "Git runs this shell command when you Continue the rebase after applying the plan.",
+      initialValue: item?.message,
+      inputLabel: "Shell command",
+      confirmLabel: item ? "Update draft" : "Add to draft",
+      allowEmpty: false,
+    });
+    if (input === null) return;
+    if (!input.trim() || /[\r\n]/.test(input) || input.includes("\0")) {
+      setError("Enter one nonempty line for the exec command.");
+      return;
+    }
+    setError(null);
+    const message = input.replace(/^[ \t]+/, "");
+    if (index === undefined) addDirective("exec", message);
+    else setDraft(updateTodoItem(draft, index, { message }));
+  };
   const apply = async () => {
     if (pending || !dirty) return;
     if (
       !(await appDialog.confirm(
-        `Apply rebase todo changes?\n\n${formatTodoDraftSummary(session.todoSaved, draft)}${draft.some((item) => item.action === "drop" || item.action === "exec") ? "\n\nWarning: drop removes commits; exec runs commands." : ""}`,
+        `Apply rebase todo changes?\n\n${formatTodoDraftSummary(session.todoSaved, draft)}${draft.some((item) => /^(drop|d|exec|x)$/.test(item.action)) ? "\n\nWarning: drop removes commits; exec runs commands." : ""}`,
         "Apply rebase plan?",
         "danger",
       ))
     )
       return;
     setError(null);
-    update.mutate(draft);
+    update.mutate({
+      items: draft,
+      operationId: session.operationId,
+      saved: session.todoSaved,
+    });
   };
   return (
-    <details className="border-b border-[var(--color-border)]">
-      <summary className="cursor-pointer p-3 font-semibold text-xs">
-        Rebase plan · {done.length} done · {draft.length} remaining
-        {dirty ? " · unsaved" : ""}
+    <details data-surface="rebase-plan" className="border-b border-[var(--color-border)]">
+      <summary className="cursor-pointer p-[var(--space-3)] text-xs">
+        <span className="font-semibold">Rebase plan</span>
+        <span className="mt-1 block text-[var(--color-text-muted)]">
+          {done.length} done · {draft.length} remaining{dirty ? " · unsaved draft" : ""}
+        </span>
       </summary>
-      <div className="flex flex-wrap gap-1 px-2 pb-2">
+      <p className="px-[var(--space-3)] pb-[var(--space-2)] text-[length:var(--font-size-caption)] text-[var(--color-text-muted)]">
+        Reorder or change remaining steps. Apply plan saves the todo; Continue
+        runs it. Completed steps are read-only.
+      </p>
+      <div role="group" aria-label="Edit rebase plan" className="flex flex-wrap gap-[var(--space-1)] px-[var(--space-2)] pb-[var(--space-2)]">
         <Button
           size="sm"
           variant="ghost"
-          disabled={
-            pending || !draft.some((item) => autosquashDirective(item.message))
-          }
-          onClick={() => setDraft(autosquashTodo(draft))}
+          disabled={pending || !autosquashed}
+          onClick={() => autosquashed && setDraft(autosquashed)}
         >
           Autosquash
+        </Button>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => void editExec()}>
+          Add exec
+        </Button>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => addDirective("break")}>
+          Add break
         </Button>
         <Button
           size="sm"
@@ -326,7 +427,7 @@ export function RebaseTodo({
         </Button>
       </div>
       {error && (
-        <p role="alert" className="p-2 text-xs text-[var(--color-danger)]">
+        <p role="alert" className="p-[var(--space-2)] text-xs text-[var(--color-danger)]">
           {error}
         </p>
       )}
@@ -347,6 +448,11 @@ export function RebaseTodo({
               onMove={(direction) =>
                 setDraft(moveTodoItem(draft, draftIndex, direction))
               }
+              onEditExec={() => void editExec(draftIndex)}
+              onRemove={() => {
+                if (draftIndex < 0 || item.completed || !/^(exec|x|break|b)$/.test(item.action)) return;
+                setDraft(draft.filter((_, index) => index !== draftIndex));
+              }}
             />
           );
         })}

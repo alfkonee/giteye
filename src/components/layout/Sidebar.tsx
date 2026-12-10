@@ -1,9 +1,8 @@
-import { Fragment, useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { useAppStore } from "../../stores/app-store";
 import { useConflictStore } from "../../stores/conflict-store";
 import {
   Box,
-  Command,
   GitBranch,
   GitMerge,
   Globe,
@@ -45,7 +44,9 @@ import {
   useBranchActivation,
 } from "../../lib/branch-activation";
 import { AppSidebar } from "./AppSidebar";
+import { RepositoryTabs } from "./RepositoryTabs";
 import { operationName, operationStatus } from "../commit-history/commit-graph";
+import { useSidebarSection } from "../../lib/sidebar-sections";
 
 export function Sidebar() {
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
@@ -71,8 +72,10 @@ export function Sidebar() {
     null,
   );
   const [prBranch, setPrBranch] = useState<Branch | null>(null);
-  const [localBranchesExpanded, setLocalBranchesExpanded] = useState(true);
-  const [remoteBranchesExpanded, setRemoteBranchesExpanded] = useState(false);
+  const [worktreePathsExpanded, toggleWorktreePaths] = useSidebarSection("worktree-paths");
+  const [submodulePathsExpanded, toggleSubmodulePaths] = useSidebarSection("submodule-paths");
+  const [localBranchesExpanded, toggleLocalBranches] = useSidebarSection("local-branches");
+  const [remoteBranchesExpanded, toggleRemoteBranches] = useSidebarSection("remote-branches", false);
   const [showAllLocalBranches, setShowAllLocalBranches] = useState(false);
   const [showAllRemoteBranches, setShowAllRemoteBranches] = useState(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState(
@@ -81,8 +84,6 @@ export function Sidebar() {
   const [narrowSidebarOpen, setNarrowSidebarOpen] = useState(false);
 
   useEffect(() => {
-    setLocalBranchesExpanded(true);
-    setRemoteBranchesExpanded(false);
     setShowAllLocalBranches(false);
     setShowAllRemoteBranches(false);
   }, [activeRepoPath]);
@@ -192,9 +193,13 @@ export function Sidebar() {
     ? `${operationName(operation.operation)} active · ${operationStatus(operation)} — open conflict resolver`
     : "";
   const openOperation = () => {
-    if (!activeRepoPath) return;
-    navigate("workspace");
-    useConflictStore.getState().open(activeRepoPath);
+    const state = useAppStore.getState();
+    if (!state.activeRepoPath) return;
+    if (state.activeView !== "workspace" && state.activeView !== "changes") {
+      state.setActiveView("workspace");
+    }
+    setNarrowSidebarOpen(false);
+    useConflictStore.getState().open(state.activeRepoPath);
   };
   const collaborationOverview = githubOverviewQuery.data;
   const hasCollaborationData = Boolean(
@@ -209,7 +214,7 @@ export function Sidebar() {
   const showCollaborationViews =
     hasCollaborationData || isCollaborationView(activeView);
   const viewCounts: Partial<Record<ViewType, number | undefined>> = {
-    workspace: hasConflicts ? conflictCount : statusFileCount,
+    changes: hasConflicts ? conflictCount : statusFileCount,
     worktrees: worktreesQuery.data?.length ?? workspaceSummary?.worktreeCount,
     submodules:
       submodulesQuery.data?.length ?? workspaceSummary?.submoduleCount,
@@ -222,19 +227,19 @@ export function Sidebar() {
   const viewCountBadges: Partial<Record<ViewType, SidebarCountBadge[]>> = {
     branches: branchSummary
       ? [
-          {
-            key: "local",
-            icon: <GitBranch className="h-2.5 w-2.5" />,
-            value: branchSummary.localCount,
-            title: `${branchSummary.localCount} local branches`,
-          },
-          {
-            key: "remote",
-            icon: <Globe className="h-2.5 w-2.5" />,
-            value: branchSummary.remoteCount,
-            title: `${branchSummary.remoteCount} remote branches`,
-          },
-        ]
+        {
+          key: "local",
+          icon: <GitBranch className="h-2.5 w-2.5" />,
+          value: branchSummary.localCount,
+          title: `${branchSummary.localCount} local branches`,
+        },
+        {
+          key: "remote",
+          icon: <Globe className="h-2.5 w-2.5" />,
+          value: branchSummary.remoteCount,
+          title: `${branchSummary.remoteCount} remote branches`,
+        },
+      ]
       : undefined,
   };
 
@@ -365,7 +370,7 @@ export function Sidebar() {
         countBadges={viewCountBadges[definition.id]}
         active={activeView === definition.id}
         tone={
-          definition.id === "workspace" && (hasConflicts || hasActiveOperation)
+          definition.id === "changes" && (hasConflicts || hasActiveOperation)
             ? "warning"
             : "default"
         }
@@ -380,7 +385,7 @@ export function Sidebar() {
     : sidebarCollapsed;
   if (sidebarHidden) {
     return (
-      <div className="giteye-sidebar-rail flex w-12 shrink-0 flex-col items-center border-r border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)]/90 backdrop-blur-sm">
+      <div className="giteye-sidebar-rail flex min-h-0 shrink-0 flex-col items-center !border-[var(--menu-line)] !bg-[var(--menu-surface)] text-[var(--menu-text)]">
         <button
           onClick={() => {
             if (isNarrowViewport) setNarrowSidebarOpen(true);
@@ -389,7 +394,7 @@ export function Sidebar() {
           type="button"
           aria-label="Open repository navigation"
           aria-expanded={false}
-          className="giteye-btn giteye-btn-ghost giteye-btn-icon giteye-btn-sm mt-2 text-[var(--color-text-muted)]"
+          className="mt-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]"
           title="Open repository navigation"
         >
           <PanelLeft className="h-4 w-4" />
@@ -401,18 +406,37 @@ export function Sidebar() {
             aria-haspopup="dialog"
             aria-label={operationTitle}
             title={operationTitle}
-            className="giteye-btn giteye-btn-ghost giteye-btn-icon giteye-btn-sm mt-2 text-[var(--color-warning)]"
+            className="giteye-btn giteye-btn-ghost giteye-btn-icon giteye-btn-sm mt-2 shrink-0 text-[var(--color-warning)]"
           >
             <GitMerge className="h-4 w-4" aria-hidden="true" />
           </button>
         ) : null}
+        <nav aria-label="Repository navigation" className="mt-3 min-h-0 w-full flex-1 space-y-1 overflow-y-auto px-2">
+          {viewGroups.flatMap((group) => getViewsForGroup(group.id).filter(shouldShowView)).map((definition) => {
+            const Icon = definition.icon;
+            return (
+              <button
+                key={definition.id}
+                type="button"
+                onClick={() => navigate(definition.id)}
+                aria-label={definition.label}
+                aria-current={activeView === definition.id ? "page" : undefined}
+                title={definition.label}
+                className={`mx-auto flex h-8 w-8 items-center justify-center rounded-md border focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)] ${activeView === definition.id ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)] text-[var(--menu-text)]" : "border-transparent text-[var(--menu-muted)] hover:bg-[var(--menu-hover)]"}`}
+              >
+                <Icon className={`h-4 w-4 stroke-[1.5] ${definition.id === "changes" && (hasConflicts || hasActiveOperation) ? "text-[var(--color-warning)]" : ""}`} />
+              </button>
+            );
+          })}
+        </nav>
+        <RepositoryTabs collapsed />
       </div>
     );
   }
 
   return (
     <AppSidebar>
-      <div className="flex-1 overflow-y-auto py-1.5">
+      <nav aria-label="Repository navigation" className="min-h-0 flex-1 overflow-y-auto pb-3">
         {hasActiveOperation && operation ? (
           <SidebarNavItem
             icon={<GitMerge className="h-4 w-4" />}
@@ -430,18 +454,17 @@ export function Sidebar() {
           }
 
           return (
-            <Fragment key={group.id}>
-              <SidebarSection title={group.label} />
+            <SidebarViewGroup key={group.id} id={group.id} title={group.label}>
               {views.map(renderViewItem)}
-            </Fragment>
+            </SidebarViewGroup>
           );
         })}
 
         <SidebarSection
-          title="Local Branches"
+          title="Local branches"
           count={branchSummary?.localCount}
           expanded={localBranchesExpanded}
-          onToggle={() => setLocalBranchesExpanded((expanded) => !expanded)}
+          onToggle={toggleLocalBranches}
         />
         {!localBranchesExpanded ? null : branchesQuery.isLoading ? (
           <SidebarNote>Loading branches…</SidebarNote>
@@ -452,6 +475,7 @@ export function Sidebar() {
         ) : (
           <>
             <BranchTree
+              sectionKey="local"
               branches={visibleBranches(localBranches, showAllLocalBranches)}
               onSwitch={branchActivation.activateBranch}
               onContextMenu={openBranchContextMenu}
@@ -470,16 +494,15 @@ export function Sidebar() {
         {shouldLoadBranches && remoteBranches.length > 0 && (
           <>
             <SidebarSection
-              title="Remote Branches"
+              title="Remote branches"
               count={remoteBranches.length}
               expanded={remoteBranchesExpanded}
-              onToggle={() =>
-                setRemoteBranchesExpanded((expanded) => !expanded)
-              }
+              onToggle={toggleRemoteBranches}
             />
             {remoteBranchesExpanded ? (
               <>
                 <BranchTree
+                  sectionKey="remote"
                   branches={visibleBranches(
                     remoteBranches,
                     showAllRemoteBranches,
@@ -503,10 +526,12 @@ export function Sidebar() {
         )}
 
         <SidebarSection
-          title="Worktree Paths"
+          title="Worktree paths"
           count={worktreesQuery.data?.length ?? workspaceSummary?.worktreeCount}
+          expanded={worktreePathsExpanded}
+          onToggle={toggleWorktreePaths}
         />
-        {worktreesQuery.isLoading ? (
+        {!worktreePathsExpanded ? null : worktreesQuery.isLoading ? (
           <SidebarNote>Loading worktrees…</SidebarNote>
         ) : worktreesQuery.error ? (
           <SidebarNote>Worktrees unavailable: {formatAppError(worktreesQuery.error)}</SidebarNote>
@@ -534,12 +559,14 @@ export function Sidebar() {
         )}
 
         <SidebarSection
-          title="Submodule Paths"
+          title="Submodule paths"
           count={
             submodulesQuery.data?.length ?? workspaceSummary?.submoduleCount
           }
+          expanded={submodulePathsExpanded}
+          onToggle={toggleSubmodulePaths}
         />
-        {submodulesQuery.isLoading ? (
+        {!submodulePathsExpanded ? null : submodulesQuery.isLoading ? (
           <SidebarNote>Loading submodules…</SidebarNote>
         ) : submodulesQuery.error ? (
           <SidebarNote>Submodules unavailable: {formatAppError(submodulesQuery.error)}</SidebarNote>
@@ -560,28 +587,22 @@ export function Sidebar() {
             />
           ))
         )}
-      </div>
+      </nav>
 
-      <div className="border-t border-[var(--color-border)] bg-[var(--color-bg-tertiary)]">
+      <div className="shrink-0 border-t border-[var(--menu-line)]">
         <button
           type="button"
           onClick={() => {
             if (isNarrowViewport) setNarrowSidebarOpen(false);
             else toggleSidebar();
           }}
-          className="giteye-menu-item flex w-full items-center gap-2 px-2.5 py-2 text-[13px] text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
+          aria-label="Collapse Sidebar"
+          className="mx-2 my-1 flex h-8 w-[calc(100%-1rem)] items-center gap-2 rounded-md px-2 text-[12px] text-[var(--menu-muted)] transition-colors hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]"
         >
           <PanelLeftClose className="h-4 w-4" />
-          <span>Collapse Sidebar</span>
+          <span>Collapse sidebar</span>
         </button>
 
-        <div className="flex items-center gap-2 px-2.5 py-1.5 text-[11px] text-[var(--color-text-muted)]">
-          <Command className="h-3.5 w-3.5" />
-          <kbd className="rounded border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] px-1.5 py-0.5 text-[10px]">
-            K
-          </kbd>
-          <span className="ml-auto">Command Menu</span>
-        </div>
         <BranchSwitchDialog
           branch={branchActivation.switchBranch}
           isClean={isClean}
@@ -622,6 +643,16 @@ export function Sidebar() {
         />
       </div>
     </AppSidebar>
+  );
+}
+
+function SidebarViewGroup({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  const [expanded, toggle] = useSidebarSection(`view-group:${id}`);
+  return (
+    <>
+      <SidebarSection title={title} expanded={expanded} onToggle={toggle} />
+      {expanded ? children : null}
+    </>
   );
 }
 

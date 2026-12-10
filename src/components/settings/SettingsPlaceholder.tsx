@@ -3,9 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
   Copy,
-  FileText,
   GitBranch,
-  GitPullRequest,
   KeyRound,
   Monitor,
   Moon,
@@ -46,7 +44,34 @@ import { AboutSettings } from "./AboutSettings";
 type SettingsTab =
   "general" | "appearance" | "toolchain" | "ai" | "security" | "about";
 
+const settingsCard = "overflow-hidden rounded-[var(--radius-panel)] border border-[var(--color-border)] bg-[var(--color-bg-secondary)]";
+
 export function SettingsPlaceholder() {
+  const route = useAppStore((s) => s.route);
+  const settingsRoute = route.area === "global" && route.view === "settings" ? route : null;
+  const settingsRepoPath = settingsRoute?.sourceRepoPath ?? null;
+  const [activeTab, setActiveTab] = useState<SettingsTab>(settingsRoute?.section ?? "general");
+
+  // A different scope must not inherit repository drafts or late mutation results.
+  return (
+    <SettingsContent
+      key={settingsRepoPath}
+      settingsRepoPath={settingsRepoPath}
+      activeTab={activeTab}
+      setActiveTab={setActiveTab}
+    />
+  );
+}
+
+function SettingsContent({
+  settingsRepoPath,
+  activeTab,
+  setActiveTab,
+}: {
+  settingsRepoPath: string | null;
+  activeTab: SettingsTab;
+  setActiveTab: (tab: SettingsTab) => void;
+}) {
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
   const diffMode = useAppStore((s) => s.diffMode);
@@ -56,23 +81,23 @@ export function SettingsPlaceholder() {
   const setBackgroundPullRequestLoading = useAppStore(
     (s) => s.setBackgroundPullRequestLoading,
   );
-  const activeRepoPath = useAppStore((s) => s.activeRepoPath);
+  const repositoryName = settingsRepoPath?.match(/[^/\\]+(?=[/\\]*$)/)?.[0];
   const queryClient = useQueryClient();
   const {
     data: gitIdentity,
     isLoading: identityLoading,
     error: identityError,
-  } = useQuery(gitQueries.gitIdentity(activeRepoPath));
+  } = useQuery(gitQueries.gitIdentity(settingsRepoPath, activeTab === "general"));
   const setGitIdentity = useMutation(
-    gitMutations.setGitIdentity(queryClient, activeRepoPath),
+    gitMutations.setGitIdentity(queryClient, settingsRepoPath),
   );
   const {
     data: credentialConfig,
     isLoading: credentialLoading,
     error: credentialError,
-  } = useQuery(gitQueries.gitCredentialConfig(activeRepoPath));
+  } = useQuery(gitQueries.gitCredentialConfig(settingsRepoPath, activeTab === "security"));
   const saveCredentialHelperMutation = useMutation(
-    gitMutations.setGitCredentialHelper(queryClient, activeRepoPath),
+    gitMutations.setGitCredentialHelper(queryClient, settingsRepoPath),
   );
   const {
     data: sshStatus,
@@ -114,7 +139,7 @@ export function SettingsPlaceholder() {
   const setDiffMode = useAppStore((s) => s.setDiffMode);
 
   const testAuthMutation = useMutation({
-    mutationFn: () => gitApi.testGitAuthentication(activeRepoPath!, null),
+    mutationFn: (repoPath: string) => gitApi.testGitAuthentication(repoPath, null),
     onSuccess: (result) => setAuthTestResult(result),
     onError: (error) =>
       setAuthTestResult({
@@ -125,7 +150,7 @@ export function SettingsPlaceholder() {
   });
 
   const clearCredentialCacheMutation = useMutation({
-    mutationFn: () => gitApi.clearCredentialCache(activeRepoPath!, null),
+    mutationFn: (repoPath: string) => gitApi.clearCredentialCache(repoPath, null),
     onSuccess: (message) =>
       setAuthTestResult({ success: true, remote: "", message }),
   });
@@ -239,9 +264,9 @@ export function SettingsPlaceholder() {
     aiProviders[0];
   const aiModelRequest = selectedAiProvider
     ? {
-        provider: aiProvider,
-        apiKey: aiApiKey.trim() || null,
-      }
+      provider: aiProvider,
+      apiKey: aiApiKey.trim() || null,
+    }
     : null;
   const aiModelsQuery = useQuery(
     gitQueries.aiModels(
@@ -408,7 +433,6 @@ export function SettingsPlaceholder() {
       .then(() => setCopiedSshKey(key.name));
   };
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
   const [savingPreferences, setSavingPreferences] = useState(false);
 
   const tabs: { id: SettingsTab; label: string; icon: LucideIcon }[] = [
@@ -466,78 +490,58 @@ export function SettingsPlaceholder() {
   };
 
   return (
-    <div className="flex h-full min-w-0 flex-1 flex-col bg-[var(--color-bg-primary)]">
-      <div className="shrink-0 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] px-6 pt-5">
-        <div className="flex items-start justify-between gap-6">
-          <div className="min-w-0">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-text-muted)]">
-              System Preferences
-            </div>
-            <h2 className="mt-1 text-[22px] font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
-              Settings
-            </h2>
-            <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">
-              Configure your global Git environment, visual interface, and AI
-              assistance integrations.
+    <div data-testid="settings" className="giteye-settings flex h-full min-w-0 flex-1 flex-col bg-[var(--color-bg-primary)]">
+      <header className="giteye-settings-heading flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-muted)] px-[var(--space-page)] py-[var(--space-4)]">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-[var(--color-text-primary)]">Settings</h2>
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+            {activeTab === "general" ? "Work habits, Git identity, and portable preferences."
+              : activeTab === "appearance" ? "A calm interface and your default diff presentation."
+              : activeTab === "ai" ? "Provider credentials, models, and reviewable AI assistance."
+              : activeTab === "security" ? "Local SSH keys and HTTPS credential helpers."
+              : activeTab === "toolchain" ? "User-scoped Git and Git LFS tools."
+              : "Application details and local support resources."}
+          </p>
+          {settingsRepoPath && (activeTab === "general" || activeTab === "security") && (
+            <p data-testid="settings-repository-scope" className="mt-2 break-all text-xs text-[var(--color-text-secondary)]">
+              Repository scope · <span className="font-mono">{settingsRepoPath}</span>
             </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2 pt-1">
-            <Button variant="secondary" onClick={() => void discardChanges()}>
-              <Undo2 className="h-4 w-4" />
-              Discard Changes
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => void savePreferences()}
-              disabled={savingPreferences}
-            >
-              <Save className="h-4 w-4" />
-              {savingPreferences ? "Saving…" : "Save Preferences"}
-            </Button>
-          </div>
+          )}
         </div>
-        <nav
-          className="mt-4 flex items-center gap-1 overflow-x-auto"
-          role="tablist"
-          aria-label="Settings sections"
-        >
+        {(activeTab === "general" || activeTab === "appearance") && <div className="giteye-settings-actions flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="secondary" onClick={() => void discardChanges()}>
+            <Undo2 className="h-3.5 w-3.5" /> Discard preferences
+          </Button>
+          <Button size="sm" variant="primary" onClick={() => void savePreferences()} disabled={savingPreferences}>
+            <Save className="h-3.5 w-3.5" /> {savingPreferences ? "Saving…" : "Save preferences"}
+          </Button>
+        </div>}
+      </header>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col sm:flex-row">
+        <nav className="giteye-secondary-nav flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] p-[var(--space-3)] sm:w-44 sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r" role="tablist" aria-label="Settings sections">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const selected = activeTab === tab.id;
-            return (
-              <Button
-                key={tab.id}
-                variant="ghost"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  "flex shrink-0 items-center gap-2 rounded-none border-b-2 px-3 py-2.5 text-[13px] font-medium transition-colors",
-                  selected
-                    ? "border-[var(--color-accent)] text-[var(--color-text-primary)]"
-                    : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]",
-                )}
-              >
-                <Icon className="h-4 w-4" />
-                {tab.label}
-              </Button>
-            );
+            return <Button key={tab.id} id={`settings-tab-${tab.id}`} variant="ghost" role="tab" aria-selected={selected} aria-controls="settings-panel" onClick={() => setActiveTab(tab.id)} className={cn(
+              "min-h-[var(--size-nav-row)] shrink-0 justify-start gap-2 rounded-md px-3 text-xs font-medium",
+              selected ? "bg-[var(--color-bg-selected-muted)] text-[var(--color-text-primary)]" : "text-[var(--color-text-muted)]",
+            )}>
+              <Icon className="h-3.5 w-3.5" />{tab.label}
+            </Button>;
           })}
         </nav>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-3xl space-y-5">
+      <div key={activeTab} id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`} data-settings-section={activeTab} className="giteye-settings-content min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div className="giteye-settings-sections mx-auto max-w-4xl">
           {activeTab === "about" && <AboutSettings />}
           {activeTab === "appearance" && (
             <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
               <SettingsHeader
                 icon={<Monitor className="h-4 w-4" />}
                 title="Appearance"
-                description="Tune the desktop shell for your environment. Theme and diff mode are saved automatically."
+                description="Theme and diff mode apply immediately. Save preferences to persist this choice."
               />
               <div className="divide-y divide-[var(--color-border-muted)]">
-                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
                   <div className="flex items-center gap-3">
                     <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--color-bg-surface)] text-[var(--color-text-muted)]">
                       {theme === "system" ? (
@@ -561,32 +565,32 @@ export function SettingsPlaceholder() {
                       </div>
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-0.5">
+                  <div className="grid w-full grid-cols-3 gap-3" aria-label="Theme">
                     <ThemeButton
                       active={theme === "light"}
                       onClick={() => setTheme("light")}
-                      icon={<Sun className="h-3.5 w-3.5" />}
+                      icon={<ThemePreview dark={false} />}
                     >
                       Light
                     </ThemeButton>
                     <ThemeButton
                       active={theme === "dark"}
                       onClick={() => setTheme("dark")}
-                      icon={<Moon className="h-3.5 w-3.5" />}
+                      icon={<ThemePreview dark />}
                     >
                       Dark
                     </ThemeButton>
                     <ThemeButton
                       active={theme === "system"}
                       onClick={() => setTheme("system")}
-                      icon={<Monitor className="h-3.5 w-3.5" />}
+                      icon={<ThemePreview dark={isDark} system />}
                     >
                       System
                     </ThemeButton>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <div className="space-y-[var(--space-3)] px-4 py-3">
                   <div>
                     <div className="text-[13px] font-medium text-[var(--color-text-primary)]">
                       Diff Mode
@@ -595,18 +599,18 @@ export function SettingsPlaceholder() {
                       Default viewer presentation
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-0.5">
+                  <div className="grid w-full max-w-md grid-cols-2 gap-3" aria-label="Default diff mode">
                     <ThemeButton
                       active={diffMode === "unified"}
                       onClick={() => setDiffMode("unified")}
-                      icon={<FileText className="h-3.5 w-3.5" />}
+                      icon={<DiffPreview split={false} />}
                     >
                       Unified
                     </ThemeButton>
                     <ThemeButton
                       active={diffMode === "split"}
                       onClick={() => setDiffMode("split")}
-                      icon={<Monitor className="h-3.5 w-3.5" />}
+                      icon={<DiffPreview split />}
                     >
                       Split
                     </ThemeButton>
@@ -629,11 +633,11 @@ export function SettingsPlaceholder() {
 
           {activeTab === "ai" && (
             <>
-              <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
+              <section data-testid="default-ai-settings" className={settingsCard}>
                 <SettingsHeader
                   icon={<Bot className="h-4 w-4" />}
-                  title="AI Provider"
-                  description="Default provider for AI workflows. Merge Resolver can optionally use its own model."
+                  title="Default AI provider"
+                  description="Configure default assistance without mixing provider credentials."
                 />
                 <div className="space-y-4 px-4 py-3 text-[12px]">
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -642,6 +646,8 @@ export function SettingsPlaceholder() {
                         Provider
                       </span>
                       <Select
+                        ariaLabel="Default AI provider"
+                        disabled={aiPending}
                         value={aiProvider}
                         onValueChange={(provider) =>
                           chooseAiProvider(provider as AiProvider)
@@ -658,6 +664,7 @@ export function SettingsPlaceholder() {
                         Model
                       </span>
                       <AiModelCombobox
+                        label="Default AI model"
                         value={aiModel}
                         onChange={setAiModel}
                         models={aiModelList}
@@ -681,6 +688,9 @@ export function SettingsPlaceholder() {
                     </span>
                     <input
                       type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={aiPending}
                       value={aiApiKey}
                       onChange={(event) => {
                         setAiApiKey(event.target.value);
@@ -697,19 +707,18 @@ export function SettingsPlaceholder() {
                     />
                   </label>
 
-                  <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-[11px] text-[var(--color-text-muted)]">
-                    Active:{" "}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-[11px] text-[var(--color-text-muted)]">
+                    <span>Active:{" "}
                     <span className="text-[var(--color-text-secondary)]">
                       {aiProviders.find(
                         (provider) => provider.id === aiConfig?.provider,
                       )?.label ?? "OpenAI"}{" "}
                       · {aiConfig?.model ?? "gpt-4o-mini"}
+                    </span></span>
+                    <span className="giteye-chip">
+                      {selectedAiProvider.apiKeySource === "keychain" ? "Keychain configured" : selectedAiProvider.apiKeySource === "environment" ? "Environment configured" : "No key configured"}
                     </span>
-                    <span className="mx-2">·</span>
-                    API key:{" "}
-                    <span className="text-[var(--color-text-secondary)]">
-                      {aiConfig?.apiKeySource ?? "missing"}
-                    </span>
+                    <span>Environment keys take precedence.</span>
                   </div>
                   {aiErrorText ? (
                     <p className="text-[var(--color-danger)]">
@@ -740,7 +749,7 @@ export function SettingsPlaceholder() {
                 </div>
               </section>
 
-              <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
+              <section data-testid="commit-prompt-settings" className={settingsCard}>
                 <SettingsHeader
                   icon={<Bot className="h-4 w-4" />}
                   title="Commit Message Prompt"
@@ -792,32 +801,34 @@ export function SettingsPlaceholder() {
                 </div>
               </section>
 
-              <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
+              <section data-testid="merge-ai-settings" className={settingsCard}>
                 <SettingsHeader
                   icon={<Bot className="h-4 w-4" />}
                   title="Merge Resolver"
                   description="AI only prepares reviewable proposals. It never writes, stages, or continues an operation."
                 />
                 <div className="space-y-4 px-4 py-3 text-[12px]">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={mergeInheritsDefault}
-                      disabled={aiPending}
-                      onChange={(event) => {
-                        setMergeInheritsDefault(event.target.checked);
+                  <fieldset className="flex flex-wrap gap-x-5 gap-y-2" disabled={aiPending}>
+                    <legend className="sr-only">Merge Resolver model configuration</legend>
+                    <label className="flex items-center gap-2">
+                      <input type="radio" name="merge-ai-configuration" checked={mergeInheritsDefault} onChange={() => {
+                        setMergeInheritsDefault(true);
                         setMergeApiKey("");
-                        if (
-                          !event.target.checked &&
-                          !aiConfig?.mergeResolution
-                        ) {
+                      }} />
+                      Use default AI configuration
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="radio" name="merge-ai-configuration" checked={!mergeInheritsDefault} onChange={() => {
+                        setMergeInheritsDefault(false);
+                        setMergeApiKey("");
+                        if (!aiConfig?.mergeResolution) {
                           setMergeProvider(aiConfig?.provider ?? "openai");
                           setMergeModel(aiConfig?.model ?? "");
                         }
-                      }}
-                    />
-                    Use default AI configuration
-                  </label>
+                      }} />
+                      Use a dedicated model
+                    </label>
+                  </fieldset>
                   {mergeInheritsDefault ? (
                     <p className="rounded-lg bg-[var(--color-bg-tertiary)] px-3 py-2 text-[var(--color-text-secondary)]">
                       Inherits{" "}
@@ -834,9 +845,10 @@ export function SettingsPlaceholder() {
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="space-y-1">
                           <span className="text-[11px] font-medium text-[var(--color-text-secondary)]">
-                            Merger provider
+                            Merge provider
                           </span>
                           <Select
+                            ariaLabel="Merge provider"
                             value={mergeProvider}
                             onValueChange={(value) => {
                               const provider = value as AiProvider;
@@ -861,9 +873,10 @@ export function SettingsPlaceholder() {
                         </label>
                         <div className="space-y-1">
                           <span className="text-[11px] font-medium text-[var(--color-text-secondary)]">
-                            Merger model
+                            Merge model
                           </span>
                           <AiModelCombobox
+                            label="Merge AI model"
                             value={mergeModel}
                             onChange={setMergeModel}
                             models={mergeModelList}
@@ -887,6 +900,7 @@ export function SettingsPlaceholder() {
                         <input
                           type="password"
                           autoComplete="off"
+                          spellCheck={false}
                           value={mergeApiKey}
                           disabled={aiPending}
                           onChange={(event) => {
@@ -897,7 +911,7 @@ export function SettingsPlaceholder() {
                             selectedMergeProvider.apiKeySource === "environment"
                               ? "Configured via environment"
                               : selectedMergeProvider.apiKeySource ===
-                                  "keychain"
+                                "keychain"
                                 ? "Stored in OS keychain — leave blank to keep"
                                 : "Paste this provider's API key"
                           }
@@ -987,7 +1001,7 @@ export function SettingsPlaceholder() {
 
           {activeTab === "security" && (
             <>
-              <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
+              <section data-testid="ssh-settings" className={settingsCard}>
                 <SettingsHeader
                   icon={<KeyRound className="h-4 w-4" />}
                   title="SSH Keys"
@@ -1034,7 +1048,7 @@ export function SettingsPlaceholder() {
                         value={sshKeyName}
                         onChange={(event) => setSshKeyName(event.target.value)}
                         placeholder="id_giteye"
-                        className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2 py-1.5 text-[12px] text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)]"
+                        className="giteye-input w-full text-xs"
                       />
                     </label>
                     <label className="space-y-1">
@@ -1047,7 +1061,7 @@ export function SettingsPlaceholder() {
                           setSshKeyComment(event.target.value)
                         }
                         placeholder="name@example.com"
-                        className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2 py-1.5 text-[12px] text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)]"
+                        className="giteye-input w-full text-xs"
                       />
                     </label>
                     <Button
@@ -1098,20 +1112,20 @@ export function SettingsPlaceholder() {
                       />
                     ))}
                   </div>
+                  <p className="text-[11px] text-[var(--color-text-muted)]">Private keys stay on this device. Only public key content can be copied.</p>
                 </div>
               </section>
 
-              <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
+              <section data-testid="https-credential-settings" className={settingsCard}>
                 <SettingsHeader
                   icon={<ShieldCheck className="h-4 w-4" />}
                   title="Credential Helper"
-                  description="Git credential helper config for HTTPS remotes."
+                  description={repositoryName ? `HTTPS credential helpers for ${repositoryName}.` : "Git credential helpers for HTTPS remotes."}
                 />
                 <div className="space-y-4 px-4 py-3 text-[12px]">
-                  {!activeRepoPath ? (
+                  {!settingsRepoPath ? (
                     <p className="text-[var(--color-text-muted)]">
-                      Open a repository to inspect and edit its local credential
-                      helper.
+                      Open a repository and enter Settings from its workspace to inspect its local credential helper.
                     </p>
                   ) : (
                     <>
@@ -1128,7 +1142,7 @@ export function SettingsPlaceholder() {
                             credentialConfig?.globalHelpers[0] ??
                             "cache --timeout=3600"
                           }
-                          className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2 py-1.5 text-[12px] text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)]"
+                          className="giteye-input w-full text-xs"
                         />
                       </label>
                       <div className="flex flex-wrap gap-2">
@@ -1184,19 +1198,19 @@ export function SettingsPlaceholder() {
                           {formatAppError(credentialErrorText)}
                         </p>
                       ) : null}
-                      <div className="flex justify-between gap-2">
-                        <div className="flex gap-2">
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <div className="flex flex-wrap gap-2">
                           <Button
                             variant="secondary"
                             size="sm"
                             disabled={
                               credentialPending ||
                               testAuthMutation.isPending ||
-                              !activeRepoPath
+                              clearCredentialCacheMutation.isPending
                             }
                             onClick={() => {
                               setAuthTestResult(null);
-                              testAuthMutation.mutate();
+                              testAuthMutation.mutate(settingsRepoPath);
                             }}
                             title="Attempt a silent remote authentication check"
                           >
@@ -1211,11 +1225,11 @@ export function SettingsPlaceholder() {
                             disabled={
                               credentialPending ||
                               clearCredentialCacheMutation.isPending ||
-                              !activeRepoPath
+                              testAuthMutation.isPending
                             }
                             onClick={() => {
                               setAuthTestResult(null);
-                              clearCredentialCacheMutation.mutate();
+                              clearCredentialCacheMutation.mutate(settingsRepoPath);
                             }}
                             title="Clear cached credentials for the origin remote host"
                           >
@@ -1225,7 +1239,7 @@ export function SettingsPlaceholder() {
                               : "Clear Cache"}
                           </Button>
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                           <Button
                             variant="secondary"
                             size="sm"
@@ -1253,16 +1267,11 @@ export function SettingsPlaceholder() {
 
           {activeTab === "general" && (
             <>
-              <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
-                <SettingsHeader
-                  icon={<GitPullRequest className="h-4 w-4" />}
-                  title="Pull Requests"
-                  description="Control remote collaboration work performed while you stay in the workspace."
-                />
+              <section data-testid="background-pr-settings" className={settingsCard}>
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
                   <div>
                     <div className="text-[13px] font-medium text-[var(--color-text-primary)]">
-                      Load pull requests in the background
+                      Background pull request loading
                     </div>
                     <div className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">
                       Connect to GitHub and preload pull request metadata
@@ -1303,17 +1312,16 @@ export function SettingsPlaceholder() {
               <CliSetupControls />
               <ExternalEditorSettings />
 
-              <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
+              <section data-testid="identity-settings" className={settingsCard}>
                 <SettingsHeader
                   icon={<User className="h-4 w-4" />}
-                  title="Identity"
+                  title={repositoryName ? `Identity · ${repositoryName}` : "Identity"}
                   description="Git author information for commits."
                 />
                 <div className="space-y-4 px-4 py-3 text-[12px]">
-                  {!activeRepoPath ? (
+                  {!settingsRepoPath ? (
                     <p className="text-[var(--color-text-muted)]">
-                      Open a repository to inspect and edit its local Git
-                      identity.
+                      Open a repository and enter Settings from its workspace to inspect its local Git identity.
                     </p>
                   ) : (
                     <>
@@ -1330,7 +1338,7 @@ export function SettingsPlaceholder() {
                             placeholder={
                               gitIdentity?.globalName ?? "Global name not set"
                             }
-                            className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2 py-1.5 text-[12px] text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)]"
+                            className="giteye-input w-full text-xs"
                           />
                         </label>
                         <label className="space-y-1">
@@ -1345,7 +1353,7 @@ export function SettingsPlaceholder() {
                             placeholder={
                               gitIdentity?.globalEmail ?? "Global email not set"
                             }
-                            className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-2 py-1.5 text-[12px] text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)]"
+                            className="giteye-input w-full text-xs"
                           />
                         </label>
                       </div>
@@ -1387,7 +1395,7 @@ export function SettingsPlaceholder() {
                 </div>
               </section>
 
-              <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
+              <section data-testid="settings-backup" className={settingsCard}>
                 <SettingsHeader
                   icon={<Download className="h-4 w-4" />}
                   title="Export / Import"
@@ -1444,6 +1452,7 @@ export function SettingsPlaceholder() {
             </>
           )}
         </div>
+      </div>
       </div>
     </div>
   );
@@ -1516,7 +1525,8 @@ function SshKeyCard({
           readOnly
           value={keyItem.publicKey}
           rows={2}
-          className="w-full resize-none rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1.5 font-mono text-[11px] text-[var(--color-text-muted)] outline-none"
+          aria-label={`${keyItem.name} public key`}
+          className="giteye-input w-full resize-none font-mono text-[11px] text-[var(--color-text-muted)]"
         />
       ) : null}
     </div>
@@ -1533,8 +1543,8 @@ function SettingsHeader({
   description: string;
 }) {
   return (
-    <div className="flex items-center gap-3 border-b border-[var(--color-border-muted)] px-4 py-3">
-      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--color-bg-surface)] text-[var(--color-accent)]">
+    <div className="flex items-start gap-2 border-b border-[var(--color-border-muted)] px-4 py-3">
+      <div className="mt-0.5 flex shrink-0 items-center justify-center text-[var(--color-text-muted)]">
         {icon}
       </div>
       <div>
@@ -1568,7 +1578,7 @@ function ThemeButton({
       onClick={onClick}
       icon={icon}
       className={cn(
-        "justify-center gap-1.5 font-medium transition-colors",
+        "h-auto flex-col items-stretch justify-center gap-2 p-[var(--space-3)] text-xs font-medium transition-colors",
         active
           ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)] text-[var(--color-text-primary)]"
           : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]",
@@ -1577,4 +1587,20 @@ function ThemeButton({
       {children}
     </Button>
   );
+}
+
+function ThemePreview({ dark, system = false }: { dark: boolean; system?: boolean }) {
+  return <span aria-hidden="true" className={cn("flex h-[calc(var(--size-control)*2.5)] w-full gap-2 overflow-hidden rounded border border-[var(--color-border-muted)] p-2", dark ? "bg-[#29242f]" : "bg-[#f8f5fa]")}>
+    <span className={cn("w-1/4 rounded-sm", dark ? "bg-[#44374e]" : "bg-[#e2d8ed]")} />
+    <span className="flex flex-1 flex-col gap-2 pt-1">
+      {[100, 72, 84, 55].map((width) => <span key={width} className={cn("h-1.5 rounded-sm", dark ? "bg-[#86768e]" : "bg-[#c2b3cc]")} style={{ width: `${width}%` }} />)}
+      {system && <Monitor className={cn("h-3 w-3 self-end", dark ? "text-[#c2b3cc]" : "text-[#65546e]")} />}
+    </span>
+  </span>;
+}
+
+function DiffPreview({ split }: { split: boolean }) {
+  return <span aria-hidden="true" className={cn("grid h-[calc(var(--size-control)*1.75)] gap-1 rounded border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-2", split && "grid-cols-2")}>
+    {Array.from({ length: split ? 6 : 3 }, (_, index) => <span key={index} className={cn("h-2 rounded-sm", index % 3 === 1 ? "bg-[var(--color-danger)]/15" : "bg-[var(--color-success)]/15")} />)}
+  </span>;
 }

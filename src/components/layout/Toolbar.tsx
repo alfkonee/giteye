@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { ReactNode } from "react";
 import {
+  Archive,
   AlertTriangle,
   ChevronDown,
   Circle,
   Download,
   GitBranch,
+  GitCommitHorizontal,
   GitMerge,
   RefreshCw,
   Upload,
@@ -24,6 +26,7 @@ import { BranchSwitchDialog } from "../branches/BranchSwitchDialog";
 import { BranchContextMenu } from "../branches/BranchContextMenu";
 import { BranchDeleteDialog } from "../branches/BranchDeleteDialog";
 import { appDialog } from "../common/AppDialogProvider";
+import "./Toolbar.css";
 
 interface ToolbarProps {
   repoName?: string;
@@ -56,6 +59,7 @@ function splitRemoteBranch(branch: Branch) {
 export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const openCommitComposer = useAppStore((s) => s.openCommitComposer);
   const setPendingAdvancedBranchName = useAppStore(
     (s) => s.setPendingAdvancedBranchName,
   );
@@ -254,7 +258,7 @@ export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
 
 
   return (
-    <div className="giteye-toolbar flex shrink-0 select-none items-center gap-1 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] px-2">
+    <div className="giteye-toolbar giteye-action-strip flex shrink-0 select-none items-center border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)]">
       <div className="giteye-toolbar-repo flex min-w-0 shrink-0 items-center gap-1.5">
 
         {currentBranch && (
@@ -271,12 +275,12 @@ export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
             </button>
 
             {branchMenuOpen && (
-              <div role="menu" aria-label="Branches" className="absolute left-0 top-full z-50 mt-1.5 max-h-[min(20rem,calc(100vh-7rem))] w-[min(320px,calc(100vw-1rem))] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] py-1 shadow-[var(--shadow-elevated)]">
+              <div role="menu" aria-label="Branches" className="giteye-menu-popover absolute left-0 top-full z-50 mt-1.5 max-h-[min(20rem,calc(100vh-7rem))] w-[min(320px,calc(100vw-1rem))] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] py-1 shadow-[var(--shadow-elevated)]">
                 <div className="border-b border-[var(--color-border-muted)] px-2.5 py-1.5 text-[11px] text-[var(--color-text-muted)]">
                   Right-click any branch for rename, tracking, push, and delete tools.
                 </div>
-                <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-                  <span>Local Branches</span>
+                <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-[var(--menu-muted)]">
+                  <span>Local branches</span>
                   <span>{localBranches.length}</span>
                 </div>
                 {localBranches.map((branch) => (
@@ -307,8 +311,8 @@ export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
                 ))}
                 {remoteBranches.length > 0 && (
                   <>
-                    <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-                      <span>Remote Branches</span>
+                    <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-[var(--menu-muted)]">
+                      <span>Remote branches</span>
                       <span>{remoteBranches.length}</span>
                     </div>
                     {remoteBranches.map((branch) => (
@@ -332,22 +336,37 @@ export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
         )}
       </div>
 
-      <div className="mx-0.5 h-6 w-px shrink-0 bg-[var(--color-border-muted)]" />
-
-      <div className="giteye-toolbar-sync flex shrink-0 items-center gap-0.5">
+      <div className="giteye-toolbar-actions flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+        <ToolbarButton
+          icon={<GitCommitHorizontal className="h-4 w-4" />}
+          label="Commit…"
+          title="Open commit composer for staged changes"
+          effect="local"
+          disabled={!activeRepoPath}
+          onClick={openCommitComposer}
+        />
+        <ToolbarButton
+          icon={<Archive className="h-4 w-4" />}
+          label="Stash…"
+          title="Open stash composer and saved stashes"
+          effect="local"
+          disabled={!activeRepoPath}
+          onClick={() => setActiveView("stashes")}
+        />
+        <span className="giteye-toolbar-divider" aria-hidden="true" />
         <ToolbarButton
           icon={<Download className="h-4 w-4" />}
           label="Fetch"
-          title="Fetch from remote"
-          tone="secondary"
+          title="Fetch remote-tracking refs without changing the working tree"
+          effect="fetch"
           disabled={!activeRepoPath || isRemoteOperationPending}
           onClick={() => fetchMutation.mutate(undefined)}
         />
         <ToolbarButton
           icon={<GitMerge className="h-4 w-4" />}
           label="Pull"
-          title="Pull from remote"
-          tone="secondary"
+          title="Pull upstream changes into the current branch; conflicts may need resolution"
+          effect="integrate"
           disabled={!activeRepoPath || isRemoteOperationPending}
           onClick={() => pullMutation.mutate({})}
         />
@@ -355,8 +374,8 @@ export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
           <ToolbarButton
             icon={<Upload className="h-4 w-4" />}
             label="Push"
-            title="Push to remote"
-            tone="secondary"
+            title="Push local commits to the shared remote"
+            effect="publish"
             disabled={!activeRepoPath || isRemoteOperationPending || branchesFetching}
             onClick={handlePush}
             className="rounded-r-none"
@@ -369,7 +388,8 @@ export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
             aria-expanded={pushMenuOpen}
             aria-label="More push options"
             title="More push options"
-            className="giteye-btn giteye-btn-secondary giteye-btn-sm w-4 min-w-4 rounded-l-none border-l-0 px-0 disabled:cursor-not-allowed"
+            className="giteye-btn giteye-btn-secondary giteye-btn-sm giteye-toolbar-action giteye-toolbar-push-options w-4 min-w-4 rounded-l-none border-l-0 px-0 disabled:cursor-not-allowed"
+            data-effect="publish"
           >
             <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", pushMenuOpen && "rotate-180")} />
           </button>
@@ -377,7 +397,7 @@ export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
           {pushMenuOpen && (
             <div
               role="menu"
-              className="absolute left-0 top-full z-50 mt-1.5 w-[320px] rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] py-1 shadow-[var(--shadow-elevated)]"
+              className="giteye-menu-popover absolute right-0 top-full z-50 mt-1.5 w-[min(320px,calc(100vw-1rem))] rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] py-1 shadow-[var(--shadow-elevated)]"
             >
               <PushMenuItem
                 icon={<Upload className="h-4 w-4 text-[var(--color-text-muted)]" />}
@@ -405,8 +425,8 @@ export function Toolbar({ currentBranch, isClean }: ToolbarProps) {
         <ToolbarButton
           icon={<Zap className="h-4 w-4" />}
           label="Sync"
-          title="Pull then push"
-          tone="success"
+          title="Pull upstream changes, then push local commits to the shared remote"
+          effect="publish"
           disabled={!activeRepoPath || isRemoteOperationPending || branchesFetching}
           onClick={handleSync}
         />
@@ -521,7 +541,7 @@ function ToolbarButton({
   title,
   onClick,
   disabled,
-  tone = "ghost",
+  effect,
   className,
 }: {
   icon: ReactNode;
@@ -529,28 +549,26 @@ function ToolbarButton({
   title?: string;
   onClick?: () => void;
   disabled?: boolean;
-  tone?: "ghost" | "secondary" | "success";
+  effect?: "local" | "fetch" | "integrate" | "publish";
   className?: string;
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       title={title ?? label}
       aria-label={title ?? label}
       disabled={disabled}
+      data-effect={effect}
       className={cn(
-        "giteye-btn giteye-btn-sm gap-1 text-[11.5px] disabled:cursor-not-allowed",
+        "giteye-btn giteye-btn-sm giteye-toolbar-action gap-1.5 text-[11.5px] disabled:cursor-not-allowed",
         label ? "px-2" : "giteye-btn-icon",
-        tone === "success"
-          ? "giteye-btn-success"
-          : tone === "secondary"
-            ? "giteye-btn-secondary"
-            : "giteye-btn-ghost",
+        effect ? "giteye-btn-secondary" : "giteye-btn-ghost",
         className,
       )}
     >
       {icon}
-      {label && <span className="hidden lg:inline">{label}</span>}
+      {label && <span>{label}</span>}
     </button>
   );
 }

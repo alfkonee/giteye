@@ -2,12 +2,12 @@ import type { MouseEvent, ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, Square, X } from "lucide-react";
 import { cn } from "../../lib/cn";
+import { CompactDensityButton } from "./CompactDensityButton";
 import {
   getWindowControlPlacement,
   runWindowChromeAction,
   startWindowResize,
   type WindowChromeAction,
-  type WindowControlPlacement,
   type WindowResizeDirection,
 } from "../../lib/window-controls";
 
@@ -22,6 +22,7 @@ interface AppChromeProps {
 
 export function AppChrome({ title, subtitle, leading, trailing, children, className }: AppChromeProps) {
   const controlPlacement = getWindowControlPlacement();
+  const hasNativeControls = controlPlacement === "left";
 
   const handleTitlebarMouseDown = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -43,19 +44,20 @@ export function AppChrome({ title, subtitle, leading, trailing, children, classN
 
   return (
     <>
-      <WindowResizeHandles />
+      {hasNativeControls ? null : <WindowResizeHandles />}
     <div className={cn("giteye-shell flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]", className)}>
       <header
         className="giteye-window-chrome flex shrink-0 select-none items-center gap-2 px-3"
         data-control-placement={controlPlacement}
+        style={hasNativeControls ? { minHeight: 44 } : undefined}
         onMouseDown={handleTitlebarMouseDown}
         aria-label={title}
       >
-        {controlPlacement === "left" ? (
-          <WindowControls placement={controlPlacement} />
-        ) : leading ? null : (
-          <WindowBrand />
-        )}
+        {hasNativeControls ? (
+          // Keep web content clear of the native traffic lights positioned by tauri.macos.conf.json.
+          <div className="w-16 shrink-0" aria-hidden="true" data-giteye-no-drag />
+        ) : null}
+        {leading ? null : <WindowBrand />}
 
         {leading ? (
           <div className="flex min-w-0 items-center gap-2">
@@ -63,7 +65,7 @@ export function AppChrome({ title, subtitle, leading, trailing, children, classN
           </div>
         ) : null}
 
-        <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 px-3 text-center" data-giteye-drag-region>
+        <div className={cn("flex flex-1 items-center justify-center gap-1.5 px-3 text-center", hasNativeControls ? "min-w-8" : "min-w-0")} data-giteye-drag-region>
           {leading || trailing ? null : (
             <>
               <span className="min-w-0 truncate text-[12px] font-medium tracking-[-0.01em] text-[var(--color-window-title)]">
@@ -78,17 +80,17 @@ export function AppChrome({ title, subtitle, leading, trailing, children, classN
           )}
         </div>
 
+        <div className="shrink-0" data-giteye-no-drag>
+          <CompactDensityButton />
+        </div>
+
         {trailing ? (
           <div className="flex min-w-0 items-center gap-1.5" data-giteye-no-drag>
             {trailing}
           </div>
         ) : null}
 
-        {controlPlacement === "right" ? (
-          <WindowControls placement={controlPlacement} />
-        ) : trailing ? null : (
-          <WindowBrand />
-        )}
+        {hasNativeControls ? null : <WindowControls />}
       </header>
 
       <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
@@ -106,19 +108,12 @@ function WindowBrand() {
   );
 }
 
-function WindowControls({ placement }: { placement: WindowControlPlacement }) {
-  const controls: Array<{ action: WindowChromeAction; label: string; icon: ReactNode; tone?: "close" }> =
-    placement === "left"
-      ? [
-          { action: "close" as const, label: "Close window", icon: <X className="h-3.5 w-3.5" />, tone: "close" as const },
-          { action: "minimize" as const, label: "Minimize window", icon: <Minus className="h-3.5 w-3.5" /> },
-          { action: "toggleMaximize" as const, label: "Maximize or restore window", icon: <Square className="h-3 w-3" /> },
-        ]
-      : [
-          { action: "minimize" as const, label: "Minimize window", icon: <Minus className="h-3.5 w-3.5" /> },
-          { action: "toggleMaximize" as const, label: "Maximize or restore window", icon: <Square className="h-3 w-3" /> },
-          { action: "close" as const, label: "Close window", icon: <X className="h-3.5 w-3.5" />, tone: "close" as const },
-        ];
+function WindowControls() {
+  const controls: Array<{ action: WindowChromeAction; label: string; icon: ReactNode; tone?: "close" }> = [
+    { action: "minimize", label: "Minimize window", icon: <Minus className="h-3.5 w-3.5" /> },
+    { action: "toggleMaximize", label: "Maximize or restore window", icon: <Square className="h-3 w-3" /> },
+    { action: "close", label: "Close window", icon: <X className="h-3.5 w-3.5" />, tone: "close" },
+  ];
 
   return (
     <div className="flex items-center gap-1.5" data-giteye-no-drag>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, RotateCcw, XCircle } from "lucide-react";
 import { useAppStore } from "../../stores/app-store";
@@ -34,6 +34,9 @@ export function InterruptedJobRecovery() {
   const operationQuery = useQuery(
     gitQueries.operationSummary(recoveryRepoPath, Boolean(job)),
   );
+  useEffect(() => {
+    setAbortArmed(false);
+  }, [job?.jobId, operationQuery.data?.id]);
   const recoverMutation = useMutation({
     mutationFn: (action: "continue" | "abort") => {
       const operationId = operationQuery.data?.id;
@@ -73,23 +76,35 @@ export function InterruptedJobRecovery() {
 
   return (
     <aside
-      className="fixed bottom-4 left-1/2 z-[85] w-[min(680px,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-bg-secondary)] p-4 shadow-[var(--shadow-elevated)]"
+      data-testid="interrupted-job-recovery"
+      data-job-id={job.jobId}
+      aria-label="Interrupted Git operation"
+      className="fixed bottom-[var(--space-4)] left-1/2 z-[85] max-h-[calc(100vh-2rem)] w-[min(680px,calc(100vw-2rem))] -translate-x-1/2 overflow-y-auto rounded-[var(--radius-panel)] border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-[var(--space-4)] text-[var(--color-text-primary)] shadow-[var(--shadow-elevated)]"
       aria-live="assertive"
     >
-      <div className="flex gap-3">
+      <div className="flex gap-[var(--space-3)]">
         <AlertTriangle
           className="mt-0.5 size-5 shrink-0 text-[var(--color-warning)]"
           aria-hidden="true"
         />
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold">Git operation interrupted</h2>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-warning)]">Recovery needed</p>
+          <h2 className="mt-1 text-sm font-semibold">Git operation interrupted</h2>
+          <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
             {interruptedJobs.length === 1
               ? job.title
               : `${interruptedJobs.length} Git jobs`}{" "}
             did not finish before GitEye closed. Inspect the repository before
             continuing or aborting.
           </p>
+          <p className="mt-[var(--space-2)] truncate font-mono text-[11px] text-[var(--color-text-muted)]" title={job.repoPath}>
+            {job.repoPath}
+          </p>
+          {recoveryQuery.error || operationQuery.error || dismissMutation.error ? (
+            <p role="alert" className="mt-2 text-xs text-[var(--color-danger)]">
+              {formatAppError(recoveryQuery.error ?? operationQuery.error ?? dismissMutation.error)}
+            </p>
+          ) : null}
           {recovery?.lockPaths.length ? (
             <p className="mt-2 text-sm text-[var(--color-warning)]">
               Git index lock detected: {recovery.lockPaths.join(", ")}. Close
@@ -106,27 +121,35 @@ export function InterruptedJobRecovery() {
             </p>
           )}
           {recoverMutation.error ? (
-            <p className="mt-2 text-sm text-[var(--color-danger)]">
+            <p role="alert" className="mt-2 text-xs text-[var(--color-danger)]">
               {formatAppError(recoverMutation.error)}
             </p>
           ) : null}
           {recoveryInProgress ? (
-            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            <p role="status" className="mt-2 text-xs text-[var(--color-text-secondary)]">
               Recovery in progress…
             </p>
           ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
+          {abortArmed ? (
+            <p role="status" className="mt-[var(--space-3)] rounded-[var(--radius-control)] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-[var(--space-2)] text-xs text-[var(--color-danger)]">
+              Abort the {recovery?.operation ?? "active operation"} in this repository? Git will undo the in-progress operation. Inspect the job output before confirming.
+              <button type="button" className="ml-2 underline" onClick={() => setAbortArmed(false)}>Keep operation</button>
+            </p>
+          ) : null}
+          <div className="mt-[var(--space-3)] flex flex-wrap gap-[var(--space-2)]">
             <Button
               variant="secondary"
+              size="sm"
               onClick={() => {
                 selectJob(job.jobId);
                 openCommandLog(true, job.jobId);
               }}
             >
-              Inspect job
+              Inspect job &amp; logs
             </Button>
             <Button
               variant="primary"
+              size="sm"
               disabled={
                 !canRecover ||
                 !operationQuery.data?.allowedActions.includes("continue")
@@ -138,6 +161,7 @@ export function InterruptedJobRecovery() {
             </Button>
             <Button
               variant="danger"
+              size="sm"
               disabled={
                 !canRecover ||
                 !operationQuery.data?.allowedActions.includes("abort")
@@ -155,6 +179,7 @@ export function InterruptedJobRecovery() {
             </Button>
             <Button
               variant="secondary"
+              size="sm"
               disabled={dismissMutation.isPending}
               onClick={() => dismissMutation.mutate()}
             >

@@ -14,7 +14,7 @@ import { ErrorCallout } from "../common/ErrorCallout";
 import { LoadingSpinner } from "../common/LoadingSpinner";
 import { Button } from "../ui";
 
-export function CollaborationConnect() {
+export function CollaborationConnect({ embedded = false }: { embedded?: boolean }) {
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
   const setActiveView = useAppStore((s) => s.setActiveView);
   const providerQuery = useQuery(
@@ -43,29 +43,29 @@ export function CollaborationConnect() {
   }
 
   return (
-    <div className="h-full overflow-auto bg-[var(--color-bg-primary)] p-6">
-      <div className="mx-auto max-w-3xl rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-6 shadow-[var(--shadow-panel)]">
-        <div className="flex items-start gap-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] text-[var(--color-accent)]">
-            <PlugZap className="h-6 w-6" />
+    <section aria-label="Provider connection" className={embedded ? undefined : "h-full overflow-auto bg-[var(--color-bg-primary)] p-[var(--space-page)]"}>
+      <div className={embedded ? undefined : "mx-auto max-w-3xl overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)]"}>
+        {!embedded ? <header className="flex items-start gap-[var(--space-3)] border-b border-[var(--color-border-muted)] p-[var(--space-4)]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--color-border-muted)] text-[var(--color-text-secondary)]">
+            <PlugZap className="h-4 w-4" />
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
               Collaboration
             </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
+            <h1 className="mt-1 text-base font-semibold tracking-tight text-[var(--color-text-primary)]">
               Connect provider context
             </h1>
-            <p className="mt-2 text-sm leading-6 text-[var(--color-text-secondary)]">
+            <p className="mt-2 text-xs leading-5 text-[var(--color-text-secondary)]">
               GitEye keeps local Git tools primary. Provider views load only
               after this explicit entry is opened, so background PR/review
               requests do not run while you are working in core repository
               views.
             </p>
           </div>
-        </div>
+        </header> : null}
 
-        <div className="mt-6 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4">
+        <div className={embedded ? undefined : "p-[var(--space-4)]"}>
           {providerQuery.isLoading ? (
             <div className="flex items-center gap-3 text-sm text-[var(--color-text-secondary)]">
               <LoadingSpinner size="sm" />
@@ -76,7 +76,7 @@ export function CollaborationConnect() {
               message={`Provider metadata unavailable: ${formatAppError(providerQuery.error)}`}
             />
           ) : canOpenProviderViews ? (
-            <div className="space-y-4">
+            <div className="space-y-[var(--space-4)]">
               <div className="flex items-start gap-3">
                 <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-success)]" />
                 <div>
@@ -94,7 +94,7 @@ export function CollaborationConnect() {
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-3">
+              <div className="flex flex-wrap gap-[var(--space-2)]">
                 <Button
                   variant="primary"
                   type="button"
@@ -122,18 +122,18 @@ export function CollaborationConnect() {
               </div>
             </div>
           ) : (
-            <div className="space-y-3 text-sm text-[var(--color-text-secondary)]">
+            <div className="space-y-[var(--space-3)] text-xs text-[var(--color-text-secondary)]">
               <p className="font-semibold text-[var(--color-text-primary)]">
                 Provider collaboration is not active for this repository.
               </p>
               <p className="leading-6">
-                {overview?.providerAvailable === false
-                  ? "The GitHub provider (gh CLI) is not available in the current backend session. Install the GitHub CLI and authenticate to enable pull request reviews, CI status, and stacked PRs."
-                  : overview?.isGithubRepository === false
-                    ? "No GitHub remote was detected for the active repository. Add a GitHub remote to enable collaboration features."
+                {overview?.isGithubRepository === false
+                  ? "No GitHub remote was detected for the active repository. Add a GitHub remote to enable collaboration features."
+                  : overview?.providerAvailable === false
+                    ? "The GitHub provider (gh CLI) is not available in the current backend session. Install the GitHub CLI and authenticate to enable pull request reviews, CI status, and stacked PRs."
                     : "Open this panel again after adding a supported provider remote or account."}
               </p>
-              <div className="space-y-2 rounded-lg border border-dashed border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]/60 p-4">
+              <div className="space-y-2 rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-[var(--space-3)]">
                 <p className="text-xs font-semibold text-[var(--color-text-primary)]">
                   How to connect GitHub
                 </p>
@@ -169,6 +169,6 @@ export function CollaborationConnect() {
           )}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

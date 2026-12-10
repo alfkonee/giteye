@@ -29,6 +29,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gitMutations, gitQueries } from "../../lib/git-data";
 import { formatAppError } from "../../lib/app-error";
+import { normalizeCheckRun, type CheckBucket } from "../../lib/ci-status";
 import {
   findPullRequestFilePatch,
   mergePullRequestDiffFiles,
@@ -64,7 +65,7 @@ interface ReviewRow {
 interface CheckRow {
   name: string;
   status: string;
-  passed: boolean;
+  bucket: CheckBucket;
   description: string | null;
   workflow: string | null;
   url: string | null;
@@ -130,20 +131,24 @@ const pullRequestStateClass = (pr: PullRequestSummary) => {
 };
 
 const statusFromCheck = (check: CheckRunSummary): CheckRow => {
-  const normalized = (
-    check.conclusion ??
-    check.state ??
-    "pending"
-  ).toLowerCase();
-  const passed = normalized === "success" || normalized === "completed";
+  const normalized = normalizeCheckRun(check);
   return {
-    name: check.name,
-    status: passed ? "Pass" : stateLabel(check.conclusion ?? check.state),
-    passed,
+    name: normalized.name,
+    status: normalized.bucketLabel,
+    bucket: normalized.bucket,
     description: check.description,
     workflow: check.workflow,
     url: check.url,
   };
+};
+
+const checkTones: Record<CheckBucket, string> = {
+  pass: "text-[var(--color-success)]",
+  fail: "text-[var(--color-danger)]",
+  cancel: "text-[var(--color-danger)]",
+  pending: "text-[var(--color-warning)]",
+  skipping: "text-[var(--color-text-muted)]",
+  unknown: "text-[var(--color-text-muted)]",
 };
 
 const reviewFromSummary = (
@@ -273,8 +278,8 @@ function CommentCard({
       <span className="absolute -left-10 top-1">
         <Avatar src={item.avatarUrl} name={item.author} size={20} />
       </span>
-      <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--color-border-muted)] px-3 py-2">
+      <div className="rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-2)]">
           <b className="text-sm font-semibold text-[var(--color-text-primary)]">
             {item.author}
           </b>
@@ -303,7 +308,7 @@ function CommentCard({
           </button>
         ) : null}
         {item.body ? (
-          <div className="px-3 py-3">
+          <div className="p-[var(--space-3)]">
             <Markdown>{item.body}</Markdown>
           </div>
         ) : null}
@@ -311,7 +316,7 @@ function CommentCard({
           <div className="border-t border-[var(--color-border-muted)] px-3 py-1.5">
             <button
               type="button"
-              onClick={() => item.url && window.open(item.url, "_blank")}
+              onClick={() => item.url && window.open(item.url, "_blank", "noopener,noreferrer")}
               className="text-xs text-[var(--color-accent)] hover:underline"
             >
               Open on GitHub
@@ -366,7 +371,8 @@ function PrSummary({
     <button
       type="button"
       onClick={onClick}
-      className={`w-full rounded-md border p-3 text-left text-sm transition-colors ${selected ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)] text-[var(--color-text-primary)]" : "border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] hover:bg-[var(--color-bg-hover)]"}`}
+      aria-pressed={selected}
+      className={`w-full rounded-md border px-[var(--space-3)] py-[var(--space-2)] text-left text-xs transition-colors ${selected ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)] text-[var(--color-text-primary)]" : "border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] hover:bg-[var(--color-bg-hover)]"}`}
     >
       <div className="flex items-center justify-between gap-3">
         <span className="font-mono text-xs text-[var(--color-text-muted)]">
@@ -376,8 +382,8 @@ function PrSummary({
           {stateLabel(pr.isDraft ? "draft" : pr.state)}
         </span>
       </div>
-      <div className="mt-2 font-medium">{pr.title}</div>
-      <div className="mt-2 truncate text-xs text-[var(--color-text-muted)]">
+      <div className="mt-1 font-medium">{pr.title}</div>
+      <div className="mt-1 truncate font-mono text-[11px] text-[var(--color-text-muted)]">
         {pr.headRefName ?? "head unavailable"} into{" "}
         {pr.baseRefName ?? "base unavailable"}
       </div>
@@ -588,7 +594,7 @@ export function DiffReviewStudio() {
       return leftTime - rightTime;
     });
   }, [prDiff?.activity, prDiff?.comments, prDiff?.reviews]);
-  const passingChecks = checkRows.filter((check) => check.passed).length;
+  const passingChecks = checkRows.filter((check) => check.bucket === "pass").length;
   const providerDetail = !activeRepoPath
     ? "Open a repository to load GitHub review metadata."
     : isError
@@ -776,9 +782,12 @@ export function DiffReviewStudio() {
     const bypassCopy = finalizeWithAdmin
       ? " This will ask GitHub to bypass required checks/reviews with --admin."
       : "";
+    const branchCopy = deleteHeadBranch
+      ? " The head branch is set to be deleted after the merge."
+      : " The head branch will be kept.";
     if (
       !(await appDialog.confirm(
-        `Complete PR #${currentPr.number} with ${mergeMethodLabels[mergeMethod]}?${bypassCopy}`,
+        `Complete PR #${currentPr.number} with ${mergeMethodLabels[mergeMethod]}?${branchCopy}${bypassCopy}`,
         "Complete pull request?",
         finalizeWithAdmin ? "danger" : "warning",
       ))
@@ -886,9 +895,9 @@ export function DiffReviewStudio() {
   }, [lineCommentTarget, selectedFile?.path]);
 
   return (
-    <section className="grid h-full min-h-0 grid-cols-1 overflow-auto bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] xl:grid-cols-[260px_minmax(650px,1fr)_300px] xl:overflow-hidden">
-      <aside className="flex min-h-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
-        <div className="border-b border-[var(--color-border)] p-3">
+    <section aria-label="Review Studio" className="grid h-full min-h-0 grid-cols-1 overflow-auto bg-[var(--color-bg-primary)] text-xs text-[var(--color-text-primary)] lg:grid-cols-[220px_minmax(0,1fr)_240px] lg:overflow-hidden">
+      <aside aria-label="Pull requests and changed files" className="flex min-h-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+        <div className="border-b border-[var(--color-border)] p-[var(--space-3)]">
           <div className="mb-3 grid grid-cols-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-1">
             {(
               [
@@ -917,6 +926,7 @@ export function DiffReviewStudio() {
               value={prFilter}
               onChange={(event) => setPrFilter(event.target.value)}
               placeholder="Filter pull requests"
+              aria-label="Filter pull requests"
               className="min-w-0 flex-1 bg-transparent text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)]"
             />
           </label>
@@ -968,6 +978,7 @@ export function DiffReviewStudio() {
               value={fileFilter}
               onChange={(event) => setFileFilter(event.target.value)}
               placeholder="Filter changed files"
+              aria-label="Filter changed files"
               className="min-w-0 flex-1 bg-transparent text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)]"
             />
           </label>
@@ -982,7 +993,8 @@ export function DiffReviewStudio() {
                       setSelectedFilePath(file.path);
                       setActiveTab("files");
                     }}
-                    className={`w-full rounded-md border p-3 text-left text-sm transition-colors ${selectedFile?.path === file.path ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)] text-[var(--color-text-primary)]" : "border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] hover:bg-[var(--color-bg-hover)]"}`}
+                    aria-pressed={selectedFile?.path === file.path && activeTab === "files"}
+                    className={`w-full rounded-md border px-[var(--space-3)] py-[var(--space-2)] text-left text-xs transition-colors ${selectedFile?.path === file.path ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)] text-[var(--color-text-primary)]" : "border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] hover:bg-[var(--color-bg-hover)]"}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate font-mono text-xs text-[var(--color-text-secondary)]">
@@ -1040,10 +1052,10 @@ export function DiffReviewStudio() {
         </div>
       </aside>
 
-      <main className="flex min-h-0 flex-col overflow-hidden">
-        <header className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="rounded bg-[color:rgba(88,166,255,0.14)] px-2 py-1 text-sm text-[var(--color-accent)]">
+      <main className="flex min-h-[640px] min-w-0 flex-col overflow-hidden lg:min-h-0">
+        <header className="flex flex-wrap items-center justify-between gap-[var(--space-2)] border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-[var(--space-3)] py-[var(--space-2)]">
+          <div className="flex min-w-0 items-center gap-[var(--space-2)]">
+            <span className="shrink-0 rounded bg-[var(--color-bg-selected-muted)] px-2 py-1 font-mono text-xs text-[var(--color-accent)]">
               {currentPr ? `PR #${currentPr.number}` : "No PR"}
             </span>
             <h2 className="truncate font-semibold">
@@ -1071,8 +1083,8 @@ export function DiffReviewStudio() {
             )}
           </div>
         </header>
-        <div className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4">
-          <div className="flex items-center gap-8 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-[var(--space-2)] border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-[var(--space-3)]">
+          <nav aria-label="Pull request sections" className="flex min-w-0 items-center gap-[var(--space-4)] overflow-x-auto text-xs">
             {(
               [
                 ["conversations", "Conversations", commentCount],
@@ -1085,7 +1097,8 @@ export function DiffReviewStudio() {
                 key={tab}
                 type="button"
                 onClick={() => setActiveTab(tab)}
-                className={`py-3 ${activeTab === tab ? "border-b-2 border-[var(--color-accent)] font-semibold text-[var(--color-text-primary)]" : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"}`}
+                aria-current={activeTab === tab ? "page" : undefined}
+                className={`whitespace-nowrap py-[var(--space-3)] ${activeTab === tab ? "border-b-2 border-[var(--color-accent)] font-semibold text-[var(--color-text-primary)]" : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"}`}
               >
                 {label}{" "}
                 <b className="ml-2 rounded bg-[var(--color-bg-surface)] px-2">
@@ -1093,9 +1106,9 @@ export function DiffReviewStudio() {
                 </b>
               </button>
             ))}
-          </div>
+          </nav>
           <span
-            className={`max-w-[320px] truncate rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-1.5 text-xs ${providerTone}`}
+            className={`max-w-[260px] truncate py-[var(--space-2)] text-[11px] ${providerTone}`}
           >
             {providerDetail}
           </span>
@@ -1183,8 +1196,8 @@ export function DiffReviewStudio() {
               )}
             </div>
             {canMutateCurrentPr ? (
-              <section className="border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-3">
-                <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-3">
+              <section aria-label="Inline review comment" className="border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-[var(--space-3)]">
+                <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-[var(--space-3)]">
                   <div className="mb-2 flex items-center justify-between gap-3 text-xs text-[var(--color-text-secondary)]">
                     <span>
                       Inline comment target:{" "}
@@ -1215,7 +1228,8 @@ export function DiffReviewStudio() {
                     onChange={(event) => setLineCommentBody(event.target.value)}
                     rows={2}
                     placeholder="Add a GitHub review comment on the selected line…"
-                    className="w-full resize-none rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-2 py-1.5 text-sm text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)]"
+                    aria-label="Inline review comment"
+                    className="giteye-input w-full resize-none text-xs leading-5"
                   />
                   <div className="mt-2 flex justify-end">
                     <Button
@@ -1236,9 +1250,9 @@ export function DiffReviewStudio() {
             ) : null}
           </>
         ) : activeTab === "stack" ? (
-          <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--color-bg-secondary)] p-4">
-            <div className="mx-auto max-w-4xl space-y-4">
-              <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--color-bg-secondary)] p-[var(--space-3)]">
+            <div className="mx-auto max-w-4xl space-y-[var(--space-3)]">
+              <section className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-[var(--space-3)]">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
@@ -1281,7 +1295,8 @@ export function DiffReviewStudio() {
                         onClick={() =>
                           setSelectedPullRequestId(String(pr.number))
                         }
-                        className={`grid w-full grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border p-3 text-left ${currentPr?.number === pr.number ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)]" : "border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] hover:bg-[var(--color-bg-hover)]"}`}
+                        aria-pressed={currentPr?.number === pr.number}
+                        className={`grid w-full grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-[var(--space-3)] rounded-md border px-[var(--space-3)] py-[var(--space-2)] text-left ${currentPr?.number === pr.number ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)]" : "border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] hover:bg-[var(--color-bg-hover)]"}`}
                       >
                         <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--color-bg-surface)] text-xs font-semibold text-[var(--color-text-secondary)]">
                           {index + 1}
@@ -1331,7 +1346,7 @@ export function DiffReviewStudio() {
               </section>
 
               {stackLandingSafetyIssues.length > 0 ? (
-                <section className="rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-4">
+                <section className="rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-[var(--space-3)]">
                   <h3 className="text-sm font-semibold text-[var(--color-danger)]">
                     Stack is not ready
                   </h3>
@@ -1342,7 +1357,7 @@ export function DiffReviewStudio() {
                   </ul>
                 </section>
               ) : canSafelyLandStack ? (
-                <section className="rounded-xl border border-[var(--color-success-border)] bg-[var(--color-success-bg)] p-4 text-sm text-[var(--color-success)]">
+                <section className="rounded-md border border-[var(--color-success-border)] bg-[var(--color-success-bg)] p-[var(--space-3)] text-xs text-[var(--color-success)]">
                   All {stackLandingOrder.length} pull requests are approved,
                   clean, and ready to land in order.
                 </section>
@@ -1350,13 +1365,13 @@ export function DiffReviewStudio() {
             </div>
           </div>
         ) : activeTab === "checks" ? (
-          <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--color-bg-secondary)] p-4">
-            <div className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)]">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--color-bg-secondary)] p-[var(--space-3)]">
+            <div className="overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)]">
               <button
                 type="button"
                 aria-expanded={checksExpanded}
                 onClick={() => setChecksExpanded((expanded) => !expanded)}
-                className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-[var(--color-bg-hover)]"
+                className="flex w-full items-center gap-2 px-[var(--space-3)] py-[var(--space-2)] text-left hover:bg-[var(--color-bg-hover)]"
               >
                 {checksExpanded ? (
                   <ChevronDown className="h-4 w-4" />
@@ -1370,29 +1385,25 @@ export function DiffReviewStudio() {
               </button>
               {checksExpanded ? (
                 checkRows.length > 0 ? (
-                  <div className="grid gap-px border-t border-[var(--color-border)] bg-[var(--color-border-muted)] sm:grid-cols-2 xl:grid-cols-3">
+                  <div className="grid gap-px border-t border-[var(--color-border)] bg-[var(--color-border-muted)]">
                     {checkRows.map((check, index) => (
                       <button
                         key={`${check.name}-${index}`}
                         type="button"
                         disabled={!check.url}
                         onClick={() =>
-                          check.url && window.open(check.url, "_blank")
+                          check.url && window.open(check.url, "_blank", "noopener,noreferrer")
                         }
                         title={check.name}
-                        className="grid min-h-20 grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-2 bg-[var(--color-bg-primary)] p-3 text-left hover:bg-[var(--color-bg-hover)] disabled:cursor-default"
+                        className="grid grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-[var(--space-2)] bg-[var(--color-bg-primary)] px-[var(--space-3)] py-[var(--space-2)] text-left hover:bg-[var(--color-bg-hover)] disabled:cursor-default"
                       >
-                        <span
-                          className={
-                            check.passed
-                              ? "text-[var(--color-success)]"
-                              : "text-[var(--color-text-muted)]"
-                          }
-                        >
-                          {check.passed ? (
-                            <CheckCircle2 className="h-5 w-5" />
+                        <span className={checkTones[check.bucket]}>
+                          {check.bucket === "pass" ? (
+                            <CheckCircle2 className="h-4 w-4" />
+                          ) : check.bucket === "fail" || check.bucket === "cancel" ? (
+                            <XCircle className="h-4 w-4" />
                           ) : (
-                            <ShieldCheck className="h-5 w-5" />
+                            <Circle className="h-4 w-4" />
                           )}
                         </span>
                         <span className="min-w-0">
@@ -1405,13 +1416,7 @@ export function DiffReviewStudio() {
                             </span>
                           ) : null}
                         </span>
-                        <span
-                          className={
-                            check.passed
-                              ? "text-[10px] text-[var(--color-success)]"
-                              : "text-[10px] text-[var(--color-text-muted)]"
-                          }
-                        >
+                        <span className={`text-xs ${checkTones[check.bucket]}`}>
                           {check.status}
                         </span>
                       </button>
@@ -1427,12 +1432,12 @@ export function DiffReviewStudio() {
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--color-bg-secondary)]">
-            <div className="mx-auto flex max-w-4xl flex-col px-4 py-5">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="mx-auto flex max-w-4xl flex-col p-[var(--space-3)]">
+              <div className="mb-[var(--space-3)] flex flex-wrap items-center justify-between gap-[var(--space-3)]">
                 <span className="text-sm font-semibold text-[var(--color-text-primary)]">
                   Conversation
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-[var(--space-2)]">
                   <Button
                     variant="secondary"
                     size="sm"
@@ -1481,8 +1486,8 @@ export function DiffReviewStudio() {
               </div>
 
               {currentPr || prDiff?.body ? (
-                <section className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)]">
-                  <div className="flex items-start gap-3 p-4">
+                <section className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)]">
+                  <div className="flex items-start gap-[var(--space-3)] p-[var(--space-3)]">
                     <Avatar
                       src={prDiff?.authorAvatarUrl}
                       name={prDiff?.author ?? currentPr?.author}
@@ -1512,7 +1517,7 @@ export function DiffReviewStudio() {
                       ) : null}
                     </div>
                   </div>
-                  <div className="border-t border-[var(--color-border-muted)] px-4 py-4">
+                  <div className="border-t border-[var(--color-border-muted)] p-[var(--space-3)]">
                     {prDiff?.body ? (
                       <Markdown>{prDiff.body}</Markdown>
                     ) : (
@@ -1548,8 +1553,8 @@ export function DiffReviewStudio() {
           </div>
         )}
         {currentPr ? (
-          <section className="border-t border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-3">
-            <div className="grid gap-3 text-xs lg:grid-cols-[1.1fr_1fr_auto]">
+          <section aria-label="Complete pull request" className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-[var(--space-3)]">
+            <div className="grid gap-[var(--space-3)] text-xs xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <div>
                 <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
                   Complete pull request
@@ -1568,6 +1573,7 @@ export function DiffReviewStudio() {
                       key={method}
                       type="button"
                       onClick={() => setMergeMethod(method)}
+                      aria-pressed={mergeMethod === method}
                       className={`rounded-md border px-2 py-1.5 text-left ${mergeMethod === method ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)] text-[var(--color-text-primary)]" : "border-[var(--color-border-muted)] text-[var(--color-text-secondary)]"}`}
                     >
                       {method}
@@ -1578,7 +1584,7 @@ export function DiffReviewStudio() {
                   {mergeMethodLabels[mergeMethod]}
                 </p>
               </div>
-              <div className="flex min-w-[220px] flex-col gap-2">
+              <div className="flex flex-col gap-[var(--space-2)] xl:col-span-2">
                 <label className="inline-flex items-center gap-2 text-[var(--color-text-secondary)]">
                   <input
                     type="checkbox"
@@ -1617,8 +1623,8 @@ export function DiffReviewStudio() {
         ) : null}
       </main>
 
-      <aside className="min-h-0 overflow-y-auto border-l border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-3">
-        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-4">
+      <aside aria-label="Pull request metadata" className="min-h-0 overflow-y-auto border-l border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-[var(--space-3)]">
+        <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-[var(--space-3)]">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold">Current PR</h3>
             {currentPr ? (
@@ -1685,7 +1691,7 @@ export function DiffReviewStudio() {
                 </Button>
               </div>
               <div className="mt-4 space-y-3 border-l border-[var(--color-border)] pl-4 text-sm">
-                <p className="rounded bg-[color:rgba(88,166,255,0.14)] p-2 text-[var(--color-accent)]">
+                <p className="rounded bg-[var(--color-bg-selected-muted)] p-2 text-[var(--color-accent)]">
                   {currentPr.headRefName ?? "head unavailable"}
                   <br />
                   <span className="text-[var(--color-text-secondary)]">
@@ -1709,7 +1715,7 @@ export function DiffReviewStudio() {
             </p>
           )}
         </div>
-        <div className="mt-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-4">
+        <div className="mt-[var(--space-3)] rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-[var(--space-3)]">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-semibold">Labels</h3>
             <div className="flex gap-2">
@@ -1756,7 +1762,7 @@ export function DiffReviewStudio() {
             </div>
           )}
         </div>
-        <div className="mt-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-4">
+        <div className="mt-[var(--space-3)] rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-[var(--space-3)]">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold">Reviewers</h3>
             <Button
@@ -1793,7 +1799,7 @@ export function DiffReviewStudio() {
                 <span>
                   {review.name}
                   {review.isAuthor && (
-                    <span className="ml-2 rounded bg-[color:rgba(88,166,255,0.14)] px-1.5 text-xs text-[var(--color-accent)]">
+                    <span className="ml-2 rounded bg-[var(--color-bg-selected-muted)] px-1.5 text-xs text-[var(--color-accent)]">
                       Author
                     </span>
                   )}
@@ -1811,7 +1817,7 @@ export function DiffReviewStudio() {
             </div>
           )}
         </div>
-        <div className="mt-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-4">
+        <div className="mt-[var(--space-3)] rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-[var(--space-3)]">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold">Checks</h3>
             <span className="text-xs text-[var(--color-text-secondary)]">
@@ -1828,13 +1834,7 @@ export function DiffReviewStudio() {
                   <ShieldCheck className="h-4 w-4" />
                   {check.name}
                 </span>
-                <span
-                  className={
-                    check.passed
-                      ? "text-[var(--color-success)]"
-                      : "text-[var(--color-text-muted)]"
-                  }
-                >
+                <span className={`text-xs ${checkTones[check.bucket]}`}>
                   {check.status}
                 </span>
               </div>
@@ -1845,7 +1845,7 @@ export function DiffReviewStudio() {
             </div>
           )}
         </div>
-        <div className="mt-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-4">
+        <div className="mt-[var(--space-3)] rounded-md border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-[var(--space-3)]">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold">Impacted summary</h3>
             <Filter className="h-4 w-4 text-[var(--color-text-muted)]" />

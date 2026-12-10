@@ -39,14 +39,17 @@ export function CliSetupControls({ compact = false }: { compact?: boolean }) {
   const error = operation.error ?? status.error;
 
   return (
-    <section className={compact ? "space-y-3" : "giteye-card space-y-3 p-4"} aria-label="Command-line launcher">
-      {!compact && <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">Command-line launcher</h3>}
-      <p className="text-xs text-[var(--color-text-muted)]">
-        Open repositories with <code>giteye .</code> from a terminal. Installation is optional and only writes a launcher in your user directory. PATH and shell profiles are never changed automatically.
-      </p>
-      {result && <p className="break-all font-mono text-xs text-[var(--color-text-muted)]">{result.path}</p>}
+    <section data-testid="cli-setup" className={compact ? "space-y-[var(--space-3)]" : "space-y-[var(--space-3)] rounded-[var(--radius-panel)] border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-[var(--space-4)]"} aria-label="Command-line launcher">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {!compact && <h3 className="text-[13px] font-semibold text-[var(--color-text-primary)]">Command-line launcher</h3>}
+        {result && <span className="rounded-full bg-[var(--color-bg-selected-muted)] px-2 py-0.5 text-[10px] text-[var(--color-text-secondary)]">{result.installed ? "Installed" : "Not installed"}</span>}
+      </div>
+      <p className="text-xs text-[var(--color-text-muted)]">Open repositories from your terminal.</p>
+      <pre className="rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-3 py-[var(--space-3)] font-mono text-xs text-[var(--color-text-primary)]"><code>$ giteye .</code></pre>
+      <p className="text-xs text-[var(--color-text-muted)]">Optional user-directory launcher. PATH and shell profiles are never changed automatically.</p>
+      {result && <p className="break-all font-mono text-[11px] text-[var(--color-text-muted)]">{result.path}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" size="sm" disabled={!isTauri() || operation.isPending || status.isPending} onClick={() => operation.mutate("install")}>
+        <Button variant={result?.installed ? "secondary" : "primary"} size="sm" disabled={!isTauri() || operation.isPending || status.isPending} onClick={() => operation.mutate("install")}>
           {operation.isPending && operation.variables === "install" ? "Installing…" : result?.installed ? "Reinstall CLI" : "Install CLI"}
         </Button>
         {result?.installed && <Button variant="secondary" size="sm" disabled={operation.isPending} onClick={() => operation.mutate("uninstall")}>
@@ -89,7 +92,7 @@ export function CliSetupOffer() {
 
   if (!isTauri() || !visible) return null;
   return (
-    <aside className="giteye-surface-elevated fixed bottom-4 left-4 z-40 max-h-[70vh] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-xl p-4 shadow-2xl" aria-labelledby="cli-setup-offer-title">
+    <aside data-testid="cli-setup-offer" className="giteye-surface-elevated fixed bottom-[var(--space-4)] left-[var(--space-4)] z-40 max-h-[70vh] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-[var(--radius-panel)] border-l-2 border-l-[var(--color-accent)] p-[var(--space-4)] shadow-[var(--shadow-elevated)]" aria-labelledby="cli-setup-offer-title">
       <h2 id="cli-setup-offer-title" className="mb-2 text-sm font-semibold text-[var(--color-text-primary)]">Use GitEye from your terminal?</h2>
       <CliSetupControls compact />
       <div className="mt-3 flex items-center justify-between gap-3">

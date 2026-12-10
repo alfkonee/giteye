@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { AiModelView } from "../../lib/tauri-api";
 import { cn } from "../../lib/cn";
+import { useCompactDensity } from "../../lib/density";
 
 /** Gap between the combobox and its listbox. */
 const DROPDOWN_OFFSET = 4;
@@ -26,6 +27,7 @@ interface AiModelComboboxProps {
   placeholder: string;
   onRefresh: () => void;
   disabled?: boolean;
+  label?: string;
 }
 
 export function AiModelCombobox({
@@ -37,7 +39,12 @@ export function AiModelCombobox({
   placeholder,
   onRefresh,
   disabled = false,
+  label = "AI model",
 }: AiModelComboboxProps) {
+  const id = useId();
+  const listboxId = `${id}-models`;
+  const compact = useCompactDensity();
+  const rowHeight = compact ? 32 : 40;
   const rootRef = useRef<HTMLDivElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -47,6 +54,8 @@ export function AiModelCombobox({
   const selectedModel = models.find((model) => model.id === value);
   const selectedText = selectedModel?.label ?? value;
   const normalizedFilter = filter.trim().toLocaleLowerCase();
+  const customModel = filter.trim();
+  const canUseCustomModel = Boolean(customModel) && !models.some((model) => model.id === customModel);
   const filteredModels = useMemo(
     () =>
       normalizedFilter
@@ -61,10 +70,14 @@ export function AiModelCombobox({
   const virtualizer = useVirtualizer({
     count: filteredModels.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 40,
+    estimateSize: () => rowHeight,
     overscan: 8,
   });
-  const dropdownHeight = Math.min(320, Math.max(40, filteredModels.length * 40));
+  const dropdownHeight = Math.min(320, Math.max(rowHeight, filteredModels.length * rowHeight));
+
+  useEffect(() => {
+    virtualizer.measure();
+  }, [compact, virtualizer]);
 
   useEffect(() => {
     if (!open) return;
@@ -120,18 +133,28 @@ export function AiModelCombobox({
   };
 
   const moveActive = (nextIndex: number) => {
+    if (filteredModels.length === 0) return;
     const boundedIndex = Math.min(Math.max(nextIndex, 0), filteredModels.length - 1);
     setActiveIndex(boundedIndex);
     virtualizer.scrollToIndex(boundedIndex, { align: "auto" });
   };
 
-  const listHeight = isLoading || filteredModels.length === 0 ? 56 : dropdownHeight;
+  const selectCustomModel = () => {
+    onChange(customModel);
+    setOpen(false);
+    setFilter("");
+  };
+
+  const listHeight = (isLoading || filteredModels.length === 0 ? 40 : dropdownHeight) + (canUseCustomModel ? rowHeight : 0);
   const dropdownStyle = anchor ? dropdownPosition(anchor, listHeight) : null;
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative min-w-0" data-ai-model-picker={label}>
       <div className="flex gap-2">
         <input
+          aria-label={label}
+          autoComplete="off"
+          spellCheck={false}
           value={open ? filter : selectedText}
           onFocus={() => {
             if (disabled) return;
@@ -156,6 +179,9 @@ export function AiModelCombobox({
             } else if (event.key === "Enter" && open && filteredModels[activeIndex]) {
               event.preventDefault();
               selectModel(filteredModels[activeIndex]);
+            } else if (event.key === "Enter" && open && canUseCustomModel) {
+              event.preventDefault();
+              selectCustomModel();
             } else if (event.key === "Escape") {
               setOpen(false);
               setFilter("");
@@ -167,12 +193,13 @@ export function AiModelCombobox({
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={open}
-          aria-controls="ai-model-listbox"
-          aria-activedescendant={open && filteredModels[activeIndex] ? `ai-model-option-${activeIndex}` : undefined}
+          aria-controls={listboxId}
+          aria-activedescendant={open && filteredModels[activeIndex] ? `${id}-option-${activeIndex}` : undefined}
         />
         <button
           type="button"
           onClick={onRefresh}
+          aria-label={`Refresh ${label.toLowerCase()} catalog`}
           disabled={disabled || isLoading}
           className="giteye-btn giteye-btn-secondary giteye-btn-sm shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -183,15 +210,16 @@ export function AiModelCombobox({
       {open && dropdownStyle && createPortal(
         <div
           ref={parentRef}
-          id="ai-model-listbox"
+          id={listboxId}
           role="listbox"
-          className="fixed z-[110] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] shadow-[var(--shadow-elevated)]"
+          aria-label={`${label} catalog`}
+          className="giteye-menu-popover fixed z-[110] overflow-y-auto rounded-lg border border-[var(--menu-line)] bg-[var(--menu-surface)] text-[var(--menu-text)] shadow-[var(--shadow-elevated)]"
           style={dropdownStyle}
         >
           {isLoading ? (
-            <div className="flex h-full items-center px-3 text-[12px] text-[var(--color-text-muted)]">Loading models…</div>
+            <div className="flex h-full items-center px-3 text-[12px] text-[var(--menu-muted)]">Loading models…</div>
           ) : filteredModels.length === 0 ? (
-            <div className="flex h-full items-center px-3 text-[12px] text-[var(--color-text-muted)]">No models available</div>
+            <div className="flex min-h-10 items-center px-3 text-[12px] text-[var(--menu-muted)]">{customModel ? "No matching models" : "No models available"}</div>
           ) : (
             <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
               {virtualizer.getVirtualItems().map((virtualRow) => {
@@ -200,7 +228,7 @@ export function AiModelCombobox({
                 return (
                   <button
                     key={model.id}
-                    id={`ai-model-option-${virtualRow.index}`}
+                    id={`${id}-option-${virtualRow.index}`}
                     type="button"
                     role="option"
                     aria-selected={selected}
@@ -208,9 +236,11 @@ export function AiModelCombobox({
                     onMouseEnter={() => setActiveIndex(virtualRow.index)}
                     onClick={() => selectModel(model)}
                     className={cn(
-                      "absolute left-0 top-0 flex w-full items-center gap-3 px-3 text-left hover:bg-[var(--color-bg-hover)]",
-                      selected && "giteye-selected-row",
-                      activeIndex === virtualRow.index && "bg-[var(--color-bg-hover)]",
+                      "absolute left-1 top-0 flex w-[calc(100%-0.5rem)] items-center gap-3 rounded-md border px-2 text-left transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--menu-selected-line)]",
+                      activeIndex === virtualRow.index
+                        ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)]"
+                        : "border-transparent hover:bg-[var(--menu-hover)]",
+                      selected && activeIndex !== virtualRow.index && "bg-[var(--menu-hover)]",
                     )}
                     style={{
                       height: virtualRow.size,
@@ -218,17 +248,26 @@ export function AiModelCombobox({
                     }}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12px] font-medium text-[var(--color-text-primary)]">{model.label}</span>
-                      <span className="block truncate font-mono text-[10px] text-[var(--color-text-muted)]">{model.id}</span>
+                      <span className={cn("block truncate text-[12px] text-[var(--menu-text)]", selected && "font-medium")}>{model.label}</span>
+                      <span className="block truncate font-mono text-[10px] text-[var(--menu-muted)]">{model.id}</span>
                     </span>
                     {model.contextLength !== null && (
-                      <span className="giteye-chip shrink-0">{formatContextLength(model.contextLength)} ctx</span>
+                      <span className="shrink-0 text-[10px] text-[var(--menu-muted)]">{formatContextLength(model.contextLength)} ctx</span>
                     )}
                   </button>
                 );
               })}
             </div>
           )}
+          {canUseCustomModel && <button
+            type="button"
+            role="option"
+            aria-selected={false}
+            disabled={disabled}
+            onMouseDown={(event) => event.preventDefault()}
+            className="block w-full break-all border-t border-[var(--menu-line)] p-2 text-left text-xs text-[var(--menu-text)] hover:bg-[var(--menu-hover)]"
+            onClick={selectCustomModel}
+          >Use custom model ID: <span className="font-mono">{customModel}</span></button>}
         </div>,
         document.body,
       )}

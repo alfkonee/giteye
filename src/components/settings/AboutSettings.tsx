@@ -57,13 +57,13 @@ export function AboutSettings() {
   const link = useMutation({ mutationFn: (url: string) => openUrl(url) });
 
   return (
-    <section aria-labelledby="about-giteye-title" className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
-      <div className="flex items-start gap-4 border-b border-[var(--color-border-muted)] p-5">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent)]/10 text-[var(--color-accent)]">
-          <Info className="h-6 w-6" aria-hidden="true" />
+    <section data-testid="about-settings" aria-labelledby="about-giteye-title" className="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+      <div className="flex items-start gap-3 border-b border-[var(--color-border-muted)] p-[var(--space-4)]">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-bg-selected-muted)] text-[var(--color-accent)]">
+          <Info className="h-4 w-4" aria-hidden="true" />
         </div>
         <div className="min-w-0">
-          <h3 id="about-giteye-title" className="text-lg font-semibold text-[var(--color-text-primary)]">About {app?.name ?? "GitEye"}</h3>
+          <h3 id="about-giteye-title" className="text-base font-semibold text-[var(--color-text-primary)]">About {app?.name ?? "GitEye"}</h3>
           <p className="mt-1 text-[13px] text-[var(--color-text-secondary)]">A desktop Git client for repositories, worktrees, and pull request reviews.</p>
           <p className="mt-2 text-xs text-[var(--color-text-muted)]">Built with Tauri, Rust, React, and TypeScript.</p>
         </div>
@@ -77,13 +77,13 @@ export function AboutSettings() {
         <p role="alert" className="text-xs text-[var(--color-danger)]">Unable to load Git details: {formatAppError(toolchain.error)}</p>
         <Button variant="secondary" size="sm" disabled={toolchain.isFetching} onClick={() => void toolchain.refetch()}>Retry Git details</Button>
       </div>}
-      <dl className="divide-y divide-[var(--color-border-muted)] px-5 py-2">
-        {details.map(([label, value]) => <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-4 py-3 text-[13px]">
+      <dl className="divide-y divide-[var(--color-border-muted)] px-[var(--space-4)] py-2">
+        {details.map(([label, value]) => <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-4 py-[var(--space-form-row)] text-xs">
           <dt className="text-[var(--color-text-muted)]">{label}</dt>
           <dd className="break-words font-mono text-[var(--color-text-primary)]">{value}</dd>
         </div>)}
       </dl>
-      <div className="space-y-4 border-t border-[var(--color-border-muted)] p-5">
+      <div className="space-y-[var(--space-4)] border-t border-[var(--color-border-muted)] p-[var(--space-4)]">
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="secondary" size="sm" disabled={!app || copy.isPending || toolchain.isLoading} onClick={() => copy.mutate()}>
             <Copy className="h-3.5 w-3.5" aria-hidden="true" />Copy app details

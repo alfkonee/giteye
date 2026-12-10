@@ -77,10 +77,10 @@ export function CreatePullRequestDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-pr-title"
-        className="w-[calc(100vw-2rem)] max-w-xl overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)]"
+        className="flex max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-xl flex-col overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)]"
       >
-        <header className="flex items-start gap-3 border-b border-[var(--color-border-muted)] px-4 py-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-accent)]/35 bg-[var(--color-accent)]/10 text-[var(--color-accent)]">
+        <header className="flex shrink-0 items-start gap-[var(--space-3)] border-b border-[var(--color-border-muted)] px-[var(--space-4)] py-[var(--space-3)]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--color-border-muted)] text-[var(--color-text-secondary)]">
             <GitPullRequest className="h-4 w-4" />
           </div>
           <div className="min-w-0 flex-1">
@@ -100,7 +100,7 @@ export function CreatePullRequestDialog({
           />
         </header>
 
-        <div className="space-y-3 px-4 py-3">
+        <div className="min-h-0 space-y-[var(--space-form-row)] overflow-y-auto px-[var(--space-4)] py-[var(--space-3)]">
           {pullRequestsQuery.isFetching ? (
             <p role="status" className="text-xs text-[var(--color-text-muted)]">
               Checking for an existing open pull request…
@@ -124,7 +124,7 @@ export function CreatePullRequestDialog({
                   key={`${pullRequest.baseRepository}#${pullRequest.number}`}
                   type="button"
                   onClick={async () => { if (await openPullRequest(pullRequest)) onClose(); }}
-                  className="block w-full rounded-lg border border-[var(--color-border-muted)] p-3 text-left text-xs hover:bg-[var(--color-bg-hover)]"
+                  className="block w-full rounded-md border border-[var(--color-border-muted)] px-[var(--space-3)] py-[var(--space-2)] text-left text-xs hover:bg-[var(--color-bg-hover)]"
                 >
                   <span className="font-medium text-[var(--color-text-primary)]">
                     {pullRequest.reviewInApp ? "Open" : "Open on GitHub"} #{pullRequest.number} — {pullRequest.title}
@@ -142,8 +142,8 @@ export function CreatePullRequestDialog({
           )}
           {canCreate ? (
             <>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
+          <div className="grid grid-cols-1 gap-[var(--space-3)] sm:grid-cols-2">
+            <div className="min-w-0">
               <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-muted)]">
                 Head branch
               </span>
@@ -151,7 +151,7 @@ export function CreatePullRequestDialog({
                 <GitBranch className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
                 <span className="truncate">{branch.shortName}</span>
               </div>
-            </label>
+            </div>
             <label className="block">
               <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-muted)]">
                 Base branch
@@ -160,7 +160,7 @@ export function CreatePullRequestDialog({
                 value={base}
                 onChange={(event) => setBase(event.target.value)}
                 placeholder="Default branch"
-                className="giteye-input mt-1 h-8 w-full font-mono"
+                className="giteye-input mt-1 h-[var(--size-control)] w-full font-mono"
               />
             </label>
           </div>
@@ -173,13 +173,15 @@ export function CreatePullRequestDialog({
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="Summarize the change"
-              className="giteye-input mt-1 h-8 w-full"
+              className="giteye-input mt-1 h-[var(--size-control)] w-full"
             />
           </label>
 
-          <label className="block">
-            <span className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-muted)]">
-              Description
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="create-pr-description" className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-muted)]">
+                Description
+              </label>
               <Button
                 variant="ghost"
                 size="sm"
@@ -191,17 +193,18 @@ export function CreatePullRequestDialog({
               >
                 {suggestMutation.isPending ? "Thinking…" : "Generate with AI"}
               </Button>
-            </span>
+            </div>
             <textarea
+              id="create-pr-description"
               value={body}
               onChange={(event) => setBody(event.target.value)}
               rows={6}
               placeholder="What changed and why"
               className="giteye-input mt-1 w-full resize-y font-mono text-xs leading-5"
             />
-          </label>
+          </div>
 
-          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-3 py-2.5 text-xs">
+          <label className="flex cursor-pointer items-start gap-[var(--space-2)] rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] px-[var(--space-3)] py-[var(--space-2)] text-xs">
             <input
               type="checkbox"
               checked={draft}
@@ -211,20 +214,20 @@ export function CreatePullRequestDialog({
             />
             <div>
               <p className="font-medium text-[var(--color-text-primary)]">Create as draft</p>
-              <p className="mt-0.5 text-[var(--color-text-muted)]">Open the pull request without notifying reviewers.</p>
+              <p className="mt-0.5 text-[var(--color-text-muted)]">Mark this pull request as not ready for review.</p>
             </div>
           </label>
             </>
           ) : null}
 
           {error ? (
-            <p className="rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger)]">
+            <p role="alert" className="rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger)]">
               {formatAppError(error)}
             </p>
           ) : null}
         </div>
 
-        <footer className="flex items-center justify-end gap-2 border-t border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]/70 px-4 py-2.5">
+        <footer className="flex shrink-0 items-center justify-end gap-[var(--space-2)] border-t border-[var(--color-border-muted)] px-[var(--space-4)] py-[var(--space-3)]">
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>

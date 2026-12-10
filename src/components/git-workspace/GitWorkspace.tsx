@@ -25,6 +25,7 @@ import { gitQueries, invalidateGitState } from "../../lib/git-data";
 import { cn } from "../../lib/cn";
 import { useAppStore } from "../../stores/app-store";
 import { CommitHistory } from "../commit-history/CommitHistory";
+import { WorkingCommitDetails } from "../working-tree/WorkingCommitDetails";
 import { ConflictResolverDialog } from "../conflicts/ConflictResolverDialog";
 import { useConflictStore } from "../../stores/conflict-store";
 import { IntegratePanel } from "./IntegratePanel";
@@ -37,13 +38,11 @@ import { CreatePullRequestDialog } from "../repository/CreatePullRequestDialog";
 
 type DrawerTab = "integrate";
 
-/**
- * The single Git working surface: staging and committing, the commit graph,
- * and every integration action (merge, rebase, conflict resolution) in one
- * page so no part of the commit → integrate → resolve loop needs a view switch.
- */
+/** History and Changes share repository context and integration controls. */
 export function GitWorkspace() {
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
+  const activeView = useAppStore((s) => s.activeView);
+  const isChangesView = activeView === "changes";
   const pendingAdvancedBranchName = useAppStore(
     (s) => s.pendingAdvancedBranchName,
   );
@@ -116,12 +115,12 @@ export function GitWorkspace() {
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col bg-[var(--color-bg-primary)]"
+      className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--color-bg-primary)]"
       onContextMenu={openContextMenu}
     >
       <header className="shrink-0 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)]/90 px-2.5 py-1">
-        <div className="flex items-center gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <GitBranch className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent)]" />
             <span className="truncate text-[12px] font-semibold text-[var(--color-text-primary)]">
               {repoInfo?.currentBranch ?? "No branch"}
@@ -153,7 +152,9 @@ export function GitWorkspace() {
               )}
               {repoInfo?.isClean
                 ? "Clean"
-                : `${summary?.stagedCount ?? 0} staged · ${summary?.unstagedCount ?? 0} unstaged`}
+                : isChangesView
+                  ? "Uncommitted changes"
+                  : `${summary?.stagedCount ?? 0} staged · ${summary?.unstagedCount ?? 0} unstaged`}
             </span>
           </div>
           {headTags.length > 0 ? (
@@ -183,7 +184,7 @@ export function GitWorkspace() {
             </div>
           ) : null}
 
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex flex-wrap items-center gap-1">
             <button
               type="button"
               onClick={() =>
@@ -277,8 +278,12 @@ export function GitWorkspace() {
 
       <Group orientation="vertical" className="min-h-0 flex-1">
         <Panel id="workspace-main" minSize="30%">
-          <div className="h-full overflow-hidden">
-            <CommitHistory onActivateBranch={branchActivation.activateBranch} />
+          <div className="h-full min-w-0 overflow-hidden">
+            {isChangesView ? (
+              <WorkingCommitDetails />
+            ) : (
+              <CommitHistory onActivateBranch={branchActivation.activateBranch} />
+            )}
           </div>
         </Panel>
 

@@ -5,12 +5,13 @@ import { truncateHash } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { gitQueries } from "../../lib/git-data";
 import { useAppStore } from "../../stores/app-store";
-import { Calendar, User, ChevronRight, ChevronDown, Hash, MessageSquare, Files, GitCommitHorizontal } from "lucide-react";
+import { Calendar, User, ChevronRight, ChevronDown, MessageSquare, Files, GitCommitHorizontal, ArrowUpRight } from "lucide-react";
 import { FileTree } from "../common/FileTree";
 import { CommitActionContextMenu, CommitActionStrip } from "./HistorySurgeryActions";
 import { buildDisplayRefs, RefPill } from "./commit-refs";
 import { GitRefContextMenu } from "./GitRefContextMenu";
 import { SegmentedControl } from "../ui";
+import "./commit-inspector.css";
 
 interface CommitDetailsProps {
   commit: CommitDetailsType;
@@ -41,50 +42,42 @@ export function CommitDetails({ commit }: CommitDetailsProps) {
   };
 
   return (
-    <div className="flex h-full flex-col bg-[var(--color-bg-primary)]" onContextMenu={(event) => event.preventDefault()}>
-      <div className="shrink-0 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-3" onContextMenu={openContextMenu}>
-        <div className="flex items-start gap-2">
-          <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--color-accent)]/15 text-[var(--color-accent)] ring-1 ring-[var(--color-accent)]/25">
-            <GitCommitHorizontal className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h3 className="text-[15px] font-semibold leading-snug text-[var(--color-text-primary)]">
-              {commit.message}
-            </h3>
-            <div className="mt-2 grid gap-1.5 text-[12px] text-[var(--color-text-secondary)]">
-              <div className="flex min-w-0 items-center gap-2">
-                <User className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" />
-                <span className="font-medium">{commit.authorName}</span>
-                <span className="truncate text-[var(--color-text-muted)]">
-                  &lt;{commit.authorEmail}&gt;
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Calendar className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
-                <span>{new Date(commit.timestamp).toLocaleString()}</span>
-              </div>
-            </div>
-          </div>
+    <div className="giteye-commit-inspector flex h-full min-h-0 min-w-0 flex-col bg-[var(--color-bg-primary)]" onContextMenu={(event) => event.preventDefault()}>
+      <header className="giteye-inspector-section shrink-0 border-b border-[var(--color-border-muted)]" onContextMenu={openContextMenu}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--color-text-muted)]">
+          <GitCommitHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="font-medium">Commit detail</span>
+          <span className="ml-auto">Committed snapshot</span>
         </div>
-      </div>
-
-      <div className="shrink-0 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)]/55 px-3 py-2 text-[12px]" onContextMenu={openContextMenu}>
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Hash className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" />
-          <span className="text-[var(--color-text-muted)]">commit</span>
-          <span className="truncate font-mono text-[var(--color-accent)]">{commit.hash}</span>
+        <div className="mt-2 flex min-w-0 items-start gap-2">
+          <code title={commit.hash} className="giteye-chip shrink-0 font-mono text-[11px]" data-tone="accent">
+            {truncateHash(commit.hash, 8)}
+          </code>
+          <h3 className="min-w-0 break-words text-[13px] font-semibold leading-snug text-[var(--color-text-primary)]">
+            {commit.message}
+          </h3>
+        </div>
+        <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--color-text-secondary)]">
+          <span className="inline-flex min-w-0 items-center gap-1.5" title={`${commit.authorName} <${commit.authorEmail}>`}>
+            <User className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" aria-hidden="true" />
+            <span className="truncate">{commit.authorName}</span>
+          </span>
+          <time dateTime={new Date(commit.timestamp).toISOString()} className="inline-flex items-center gap-1.5">
+            <Calendar className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" aria-hidden="true" />
+            {new Date(commit.timestamp).toLocaleString()}
+          </time>
         </div>
         {displayRefs.length > 0 && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <span className="text-[var(--color-text-muted)]">
-              {displayRefs.length > 1 ? "refs" : "ref"}
+            <span className="text-[11px] text-[var(--color-text-muted)]">
+              {displayRefs.length > 1 ? "Refs" : "Ref"}
             </span>
             {displayRefs.map((ref) => (
               <RefPill
                 key={`${ref.label}-${ref.isTag ? "tag" : ref.isRemote ? "remote" : "local"}`}
                 displayRef={ref}
                 className={cn(
-                  "max-w-[220px]",
+                  "max-w-full",
                   ref.isHead && "ring-1 ring-inset ring-[var(--color-accent)]/40",
                 )}
                 onInspect={ref.tag ? () => setSelectedGitRef({ kind: "tag", name: ref.tag!.name, commitHash: ref.tag!.commitHash }) : undefined}
@@ -95,12 +88,13 @@ export function CommitDetails({ commit }: CommitDetailsProps) {
         )}
         {commit.parents.length > 0 && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <span className="text-[var(--color-text-muted)]">
-              {commit.parents.length > 1 ? "parents" : "parent"}
+            <span className="text-[11px] text-[var(--color-text-muted)]">
+              {commit.parents.length > 1 ? "Parents" : "Parent"}
             </span>
             {commit.parents.map((p, i) => (
               <code
                 key={i}
+                title={p}
                 className="rounded border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-text-secondary)]"
               >
                 {truncateHash(p, 8)}
@@ -108,9 +102,9 @@ export function CommitDetails({ commit }: CommitDetailsProps) {
             ))}
           </div>
         )}
-      </div>
+      </header>
 
-      <div className="shrink-0 border-b border-[var(--color-border-muted)] px-3 py-2" onContextMenu={openContextMenu}>
+      <div className="giteye-inspector-section shrink-0 border-b border-[var(--color-border-muted)]" onContextMenu={openContextMenu}>
         <CommitActionStrip target={commit} />
       </div>
       {contextMenu ? (
@@ -130,12 +124,13 @@ export function CommitDetails({ commit }: CommitDetailsProps) {
         />
       )}
       {commit.body && (
-        <div className="shrink-0 border-b border-[var(--color-border-muted)] px-3 py-2">
+        <div className="giteye-inspector-section shrink-0 border-b border-[var(--color-border-muted)]">
           <button
             type="button"
             onClick={() => setDescriptionExpanded((open) => !open)}
-            className="mb-1.5 flex w-full items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+            className="flex min-h-[var(--size-control)] w-full items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
             aria-expanded={descriptionExpanded}
+            aria-controls={`commit-description-${commit.hash}`}
             title={descriptionExpanded ? "Collapse description" : "Expand description"}
           >
             <MessageSquare className="h-3 w-3" />
@@ -147,19 +142,19 @@ export function CommitDetails({ commit }: CommitDetailsProps) {
             )}
           </button>
           {descriptionExpanded && (
-            <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)]/50 p-2 font-sans text-[12px] leading-relaxed text-[var(--color-text-secondary)]">
+            <pre id={`commit-description-${commit.hash}`} className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-words font-sans text-[12px] leading-relaxed text-[var(--color-text-secondary)]">
               {commit.body}
             </pre>
           )}
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto" onScroll={handleFilesScroll}>
-        <div className="px-3 py-2">
-          <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
-            <Files className="h-3.5 w-3.5" />
-            Changed Files
-            <span className="inline-flex h-4 min-w-[18px] items-center justify-center rounded-full border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-1 text-[9px] tabular-nums text-[var(--color-text-muted)]">
+      <div className="min-h-0 flex-1 overflow-y-auto" onScroll={handleFilesScroll}>
+        <div className="giteye-inspector-section">
+          <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-secondary)]">
+            <Files className="h-3.5 w-3.5" aria-hidden="true" />
+            Changed files
+            <span className="tabular-nums text-[var(--color-text-muted)]">
               {commit.changedFiles.length}
             </span>
             <SegmentedControl
@@ -172,8 +167,18 @@ export function CommitDetails({ commit }: CommitDetailsProps) {
               className="ml-auto normal-case tracking-normal"
             />
           </div>
+          {commit.changedFiles.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelectedCommitFilePath(commit.changedFiles[0])}
+              className="giteye-btn giteye-btn-secondary giteye-btn-sm mb-2"
+            >
+              Open diff
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
           {commit.changedFiles.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-[var(--color-border-muted)] py-4 text-center text-[12px] italic text-[var(--color-text-muted)]">
+            <p className="py-4 text-[12px] text-[var(--color-text-muted)]">
               No files changed
             </p>
           ) : (
@@ -183,10 +188,10 @@ export function CommitDetails({ commit }: CommitDetailsProps) {
                 getPath={(file) => file}
                 selectedKey={selectedCommitFilePath}
                 onSelect={setSelectedCommitFilePath}
-                className="bg-[var(--color-bg-secondary)]/45"
+                className="border-0 bg-transparent"
               />
             ) : (
-              <div className="overflow-hidden rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)]/45">
+              <div>
                 {commit.changedFiles.map((file) => {
                   const isSelected = selectedCommitFilePath === file;
 
@@ -195,8 +200,10 @@ export function CommitDetails({ commit }: CommitDetailsProps) {
                       key={file}
                       type="button"
                       onClick={() => setSelectedCommitFilePath(file)}
+                      aria-current={isSelected ? "true" : undefined}
+                      title={`Open diff for ${file}`}
                       className={cn(
-                        "group flex w-full cursor-pointer items-center gap-1.5 border-b border-[var(--color-border-muted)]/70 px-2 py-1.5 text-left text-[12px] transition-colors last:border-b-0",
+                        "group flex min-h-[var(--size-file-row)] w-full cursor-pointer items-center gap-1.5 rounded-sm px-2 text-left text-[12px] transition-colors",
                         isSelected
                           ? "giteye-selected-row"
                           : "text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]",

@@ -1,10 +1,11 @@
-import { useState, type CSSProperties, type MouseEvent } from "react";
+import { useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import type { Branch, CommitSummary, GitTag } from "../../types/git";
 import { useAppStore } from "../../stores/app-store";
 import { cn } from "../../lib/cn";
 import { formatRelativeTime, truncateHash } from "../../lib/format";
+import { historyRowHeight, useCompactDensity } from "../../lib/density";
 import type { CommitGraphRow, OperationRoleBadge } from "./commit-graph";
-import { COMMIT_ROW_HEIGHT, laneX } from "./commit-graph";
+import { laneX } from "./commit-graph";
 import {
   CommitActionContextMenu,
   CommitActionStrip,
@@ -25,7 +26,7 @@ interface CommitListItemProps {
   tags: GitTag[] | undefined;
   operationRoles?: OperationRoleBadge[];
   isSelected: boolean;
-  onSelect: (commit: CommitSummary, event: MouseEvent<HTMLDivElement>) => void;
+  onSelect: (commit: CommitSummary, event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => void;
   onActivateBranch: (branch: Branch) => void;
   /** When set, rows/edges outside the focused ref's ancestry render dimmed. */
   focusSet?: ReadonlySet<string> | null;
@@ -50,6 +51,7 @@ export function CommitListItem({
   focusSet = null,
   highlighted = false,
 }: CommitListItemProps) {
+  const rowHeight = historyRowHeight(useCompactDensity());
   const displayRefs = buildDisplayRefs(commit.refs, branches, tags, commit.hash);
   const setSelectedGitRef = useAppStore((state) => state.setSelectedGitRef);
   const isHead = displayRefs.some((ref) => ref.isHead);
@@ -93,17 +95,26 @@ export function CommitListItem({
 
   const style: CSSProperties = {
     gridTemplateColumns: `${graph.width}px 58px minmax(0,1fr) 104px 62px 26px`,
-    height: `${COMMIT_ROW_HEIGHT}px`,
+    height: `${rowHeight}px`,
   };
 
   return (
     <div
       onClick={(event) => onSelect(commit, event)}
       onContextMenu={openContextMenu}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelect(commit, event);
+        }
+      }}
+      tabIndex={0}
+      aria-label={`${commit.shortHash}: ${commit.message}`}
       role="row"
       aria-selected={isSelected}
       className={cn(
-        "grid items-center gap-1.5 rounded-md px-2 transition-colors select-none",
+        "grid items-center gap-1.5 rounded-md px-2 transition-colors select-none focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]",
         isHead && "font-semibold",
         isSelected
           ? "giteye-selected-row"
@@ -214,7 +225,7 @@ export function CommitGraph({
   /** Rows/edges outside the focused ancestry draw at reduced opacity. */
   focusSet?: ReadonlySet<string> | null;
 }) {
-  const rowHeight = COMMIT_ROW_HEIGHT;
+  const rowHeight = historyRowHeight(useCompactDensity());
   const centerY = rowHeight / 2;
   const strokeWidth = 1.6;
   const nodeRadius = refs.length > 0 ? 4 : 3.25;

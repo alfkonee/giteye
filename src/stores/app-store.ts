@@ -10,6 +10,7 @@ import type {
   ViewType,
   HistoryFocusSelection,
 } from "../types/git";
+import { isWorkingTreeSelection } from "../lib/working-tree-node";
 
 const DEFAULT_REPOSITORY_VIEW: ViewType = "workspace";
 
@@ -65,6 +66,7 @@ export interface AppStore {
   closeRepoPath: (path: string) => void;
   route: AppRoute;
   setGlobalView: (view: GlobalViewType) => void;
+  openGlobalSecuritySettings: () => void;
   selected: SelectedEntityState;
 
   selectedBranchName: string | null;
@@ -106,6 +108,9 @@ export interface AppStore {
   activeView: ViewType;
   setActiveView: (view: ViewType) => void;
 
+  commitComposerRequested: boolean;
+  openCommitComposer: () => void;
+
   // Sidebar
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
@@ -132,6 +137,7 @@ type ActiveSessionState = Pick<
   | "route"
   | "activeView"
   | "selected"
+  | "commitComposerRequested"
   | "selectedBranchName"
   | "pendingAdvancedBranchName"
   | "selectedCommitHash"
@@ -161,6 +167,7 @@ function activeStateFromSession(
       repoPath: session.repoPath,
     },
     activeView: session.activeView,
+    commitComposerRequested: false,
     selected,
     selectedBranchName: selected.branchName,
     pendingAdvancedBranchName: null,
@@ -186,6 +193,7 @@ function emptyActiveState(): ActiveSessionState {
     activeRepoPath: null,
     route: { area: "global", view: "repo-hub" },
     activeView: DEFAULT_REPOSITORY_VIEW,
+    commitComposerRequested: false,
     selected,
     selectedBranchName: null,
     pendingAdvancedBranchName: null,
@@ -235,7 +243,31 @@ function syncActiveSession(
   };
 }
 
-export const useAppStore = create<AppStore>((set) => ({
+function repositoryViewState(state: AppStore, view: ViewType) {
+  return {
+    activeView: view,
+    commitComposerRequested: false,
+    route: state.activeRepoPath
+      ? { area: "repository" as const, view, repoPath: state.activeRepoPath }
+      : state.route,
+  };
+}
+
+function globalViewState(
+  state: AppStore,
+  route: Extract<AppRoute, { area: "global" }>,
+) {
+  if (route.view === "settings") {
+    // Only the originating workspace can provide a local Git scope.
+    const sourceRepoPath = state.route.area === "repository"
+      ? state.route.repoPath
+      : state.route.view === "settings" ? state.route.sourceRepoPath : undefined;
+    if (sourceRepoPath) route = { ...route, sourceRepoPath };
+  }
+  return { ...emptyActiveState(), route, activityPanelOpen: false };
+}
+
+export const useAppStore = create<AppStore>((set, get) => ({
   ...emptyActiveState(),
   openRepoPaths: [],
   repoSessions: {},
@@ -243,12 +275,9 @@ export const useAppStore = create<AppStore>((set) => ({
   setActivityPanelOpen: (open) => set({ activityPanelOpen: open }),
   toggleActivityPanel: () =>
     set((state) => ({ activityPanelOpen: !state.activityPanelOpen })),
-  setGlobalView: (view) =>
-    set({
-      ...emptyActiveState(),
-      route: { area: "global", view },
-      activityPanelOpen: false,
-    }),
+  setGlobalView: (view) => set((state) => globalViewState(state, { area: "global", view })),
+  openGlobalSecuritySettings: () =>
+    set((state) => globalViewState(state, { area: "global", view: "settings", section: "security" })),
   setActiveRepoPath: (path) =>
     set((state) => {
       if (!path) {
@@ -280,6 +309,10 @@ export const useAppStore = create<AppStore>((set) => ({
       const { [path]: _closedSession, ...repoSessions } = state.repoSessions;
 
       if (state.activeRepoPath !== path) {
+        if (state.route.area === "global" && state.route.view === "settings" && state.route.sourceRepoPath === path) {
+          const { sourceRepoPath: _closedScope, ...route } = state.route;
+          return { openRepoPaths, repoSessions, route };
+        }
         return { openRepoPaths, repoSessions };
       }
 
@@ -334,6 +367,9 @@ export const useAppStore = create<AppStore>((set) => ({
 
   setSelectedGitRef: (selection) =>
     set((state) => {
+      const view = selection && state.activeView === "changes"
+        ? "workspace"
+        : state.activeView;
       const selected = {
         ...state.selected,
         commitHash: null,
@@ -345,6 +381,7 @@ export const useAppStore = create<AppStore>((set) => ({
       return syncActiveSession(
         state,
         {
+          ...repositoryViewState(state, view),
           selectedGitRef: selection,
           selectedCommitHash: null,
           selectedCommitRange: [],
@@ -353,7 +390,7 @@ export const useAppStore = create<AppStore>((set) => ({
           selectedFileStaged: false,
           selected,
         },
-        { selected },
+        { activeView: view, selected },
       );
     }),
 
@@ -362,6 +399,13 @@ export const useAppStore = create<AppStore>((set) => ({
 
   setSelectedCommitHash: (hash) =>
     set((state) => {
+      const workingTree = isWorkingTreeSelection(hash);
+      const view = workingTree
+        ? "changes"
+        : hash && state.activeView === "changes"
+          ? "workspace"
+          : state.activeView;
+      if (workingTree) hash = null;
       const commitRange = hash ? [hash] : [];
       const selected = {
         ...state.selected,
@@ -375,6 +419,7 @@ export const useAppStore = create<AppStore>((set) => ({
       return syncActiveSession(
         state,
         {
+          ...repositoryViewState(state, view),
           selectedCommitHash: hash,
           selectedGitRef: null,
           selectedCommitRange: commitRange,
@@ -383,13 +428,20 @@ export const useAppStore = create<AppStore>((set) => ({
           selectedFileStaged: false,
           selected,
         },
-        { selected },
+        { activeView: view, selected },
       );
     }),
 
   setSelectedCommitRange: (hashes) =>
     set((state) => {
-      const commitRange = [...new Set(hashes)].slice(-2);
+      let commitRange = [...new Set(hashes)].slice(-2);
+      const workingTree = commitRange.length === 1 && isWorkingTreeSelection(commitRange[0]);
+      const view = workingTree
+        ? "changes"
+        : commitRange.length > 0 && state.activeView === "changes"
+          ? "workspace"
+          : state.activeView;
+      if (workingTree) commitRange = [];
       const selected = {
         ...state.selected,
         repositoryPath: state.activeRepoPath,
@@ -402,6 +454,7 @@ export const useAppStore = create<AppStore>((set) => ({
       return syncActiveSession(
         state,
         {
+          ...repositoryViewState(state, view),
           selectedCommitHash: selected.commitHash,
           selectedGitRef: null,
           selectedCommitRange: commitRange,
@@ -410,7 +463,7 @@ export const useAppStore = create<AppStore>((set) => ({
           selectedFileStaged: false,
           selected,
         },
-        { selected },
+        { activeView: view, selected },
       );
     }),
 
@@ -434,6 +487,7 @@ export const useAppStore = create<AppStore>((set) => ({
 
   setSelectedFile: (path, staged) =>
     set((state) => {
+      const view = path ? "changes" : state.activeView;
       const selected = {
         ...state.selected,
         repositoryPath: state.activeRepoPath,
@@ -446,6 +500,7 @@ export const useAppStore = create<AppStore>((set) => ({
       return syncActiveSession(
         state,
         {
+          ...repositoryViewState(state, view),
           selectedCommitHash: null,
           selectedGitRef: null,
           selectedCommitRange: [],
@@ -454,7 +509,7 @@ export const useAppStore = create<AppStore>((set) => ({
           selectedCommitFilePath: null,
           selected,
         },
-        { selected },
+        { activeView: view, selected },
       );
     }),
 
@@ -543,32 +598,42 @@ export const useAppStore = create<AppStore>((set) => ({
       );
     }),
 
+  openCommitComposer: () => {
+    if (!get().activeRepoPath) return;
+    get().setSelectedFile(null, false);
+    get().setActiveView("changes");
+    set({ commitComposerRequested: true });
+  },
+
   setActiveView: (view) =>
     set((state) => {
+      const history = view === "workspace";
+      const changes = view === "changes";
+      const keepHistory = history && (
+        state.selectedCommitRange.length > 1 ||
+        !isWorkingTreeSelection(state.selectedCommitHash)
+      );
+      const keepWorkingFile = changes && state.activeView === "changes";
       const selected = {
         ...state.selected,
         repositoryPath: state.activeRepoPath,
-        commitHash: null,
-        commitFilePath: null,
-        filePath: null,
-        commitRange: [],
-        fileStaged: false,
+        commitHash: keepHistory ? state.selectedCommitHash : null,
+        commitFilePath: keepHistory ? state.selectedCommitFilePath : null,
+        filePath: keepWorkingFile ? state.selectedFilePath : null,
+        commitRange: keepHistory ? state.selectedCommitRange : [],
+        fileStaged: keepWorkingFile ? state.selectedFileStaged : false,
       };
-      const route: AppRoute = state.activeRepoPath
-        ? { area: "repository", view, repoPath: state.activeRepoPath }
-        : state.route;
 
       return syncActiveSession(
         state,
         {
-          activeView: view,
-          route,
-          selectedCommitHash: null,
-          selectedGitRef: null,
-          selectedCommitRange: [],
-          selectedCommitFilePath: null,
-          selectedFilePath: null,
-          selectedFileStaged: false,
+          ...repositoryViewState(state, view),
+          selectedCommitHash: selected.commitHash,
+          selectedGitRef: history ? state.selectedGitRef : null,
+          selectedCommitRange: selected.commitRange,
+          selectedCommitFilePath: selected.commitFilePath,
+          selectedFilePath: selected.filePath,
+          selectedFileStaged: selected.fileStaged,
           selected,
         },
         { activeView: view, selected },

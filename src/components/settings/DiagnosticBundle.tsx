@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatAppError } from "../../lib/app-error";
 import {
   captureDiagnosticSnapshot,
@@ -17,11 +17,16 @@ import { Button } from "../ui";
 const EMPTY_SELECTION: DiagnosticSelection = { traceIds: [], jobIds: [], includeFailures: false };
 
 export function DiagnosticBundle({ app, tools }: Pick<DiagnosticInput, "app" | "tools">) {
+  const sectionRef = useRef<HTMLElement>(null);
   const [snapshot, setSnapshot] = useState<DiagnosticSnapshot | null>(null);
   const [selection, setSelection] = useState<DiagnosticSelection>(EMPTY_SELECTION);
   const [saveError, setSaveError] = useState<unknown>(null);
   const [downloadRequested, setDownloadRequested] = useState(false);
   const preview = useMemo(() => snapshot ? createDiagnosticPreview(snapshot, selection) : null, [snapshot, selection]);
+  const hasSnapshot = snapshot !== null;
+  useEffect(() => {
+    if (hasSnapshot) sectionRef.current?.scrollIntoView({ block: "start" });
+  }, [hasSnapshot]);
 
   function capture() {
     const jobs = useJobStore.getState();
@@ -47,71 +52,77 @@ export function DiagnosticBundle({ app, tools }: Pick<DiagnosticInput, "app" | "
     setSaveError(null);
   }
 
-  return <section aria-labelledby="diagnostic-bundle-title" className="space-y-4 border-t border-[var(--color-border-muted)] p-5">
-    <div>
-      <h4 id="diagnostic-bundle-title" className="text-sm font-semibold text-[var(--color-text-primary)]">Diagnostic bundle</h4>
-      <p className="mt-1 text-xs text-[var(--color-text-muted)]">Create a local, privacy-filtered snapshot for a bug report. Nothing is uploaded or saved until you choose Save previewed JSON.</p>
-    </div>
-    <div className="flex flex-wrap gap-2">
-      <Button variant="secondary" size="sm" onClick={capture}>{snapshot ? "Refresh snapshot (clear selections)" : "Create diagnostic bundle"}</Button>
-      {snapshot && <Button variant="ghost" size="sm" onClick={() => {
-        setSnapshot(null);
-        setSelection(EMPTY_SELECTION);
-        setSaveError(null);
-        setDownloadRequested(false);
-      }}>Cancel</Button>}
-    </div>
-    {snapshot && preview !== null && <>
-      <p className="text-xs text-[var(--color-text-secondary)]">This snapshot is frozen. Select individual records to regenerate the exact preview below. New activity is not included unless you refresh. Times are Unix milliseconds; null means unavailable or omitted.</p>
-      <details className="text-xs text-[var(--color-text-muted)]" open>
-        <summary className="cursor-pointer font-medium">Details deliberately omitted</summary>
-        <ul className="mt-2 list-disc space-y-1 pl-5">{snapshot.omittedDetails.map((detail) => <li key={detail}>{detail}</li>)}</ul>
-        <p className="mt-2">Commands and original identifiers are excluded even if they appear harmless. Failures use a generic OPERATION_FAILED code, never exception text. Up to 100 traces, 100 jobs, and 40 recent failures are available.</p>
-      </details>
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-        <fieldset className="min-w-0 rounded border border-[var(--color-border)] p-3">
-          <legend className="px-1 text-xs font-medium">Trace metadata ({snapshot.traces.length})</legend>
-          <div className="max-h-48 space-y-2 overflow-auto">
-            {snapshot.traces.length === 0 && <p className="text-xs text-[var(--color-text-muted)]">No recorded traces in this snapshot.</p>}
-            {snapshot.traces.map((record) => <label key={record.id} className="flex items-start gap-2 text-xs text-[var(--color-text-secondary)]">
-              <input type="checkbox" checked={selection.traceIds.includes(record.id)} onChange={(event) => selectRecord("traceIds", record.id, event.target.checked)} />
-              <span className="break-words">{record.id} · {record.category ?? "unknown category"} · {record.status ?? "unknown status"} · {record.durationMs === null ? "duration unavailable" : `${record.durationMs} ms`} · started {record.startedAt ?? "unavailable"}</span>
-            </label>)}
-          </div>
-        </fieldset>
-        <fieldset className="min-w-0 rounded border border-[var(--color-border)] p-3">
-          <legend className="px-1 text-xs font-medium">Job metadata ({snapshot.jobs.length})</legend>
-          <div className="max-h-48 space-y-2 overflow-auto">
-            {snapshot.jobs.length === 0 && <p className="text-xs text-[var(--color-text-muted)]">No jobs in this snapshot.</p>}
-            {snapshot.jobs.map((record) => <label key={record.id} className="flex items-start gap-2 text-xs text-[var(--color-text-secondary)]">
-              <input type="checkbox" checked={selection.jobIds.includes(record.id)} onChange={(event) => selectRecord("jobIds", record.id, event.target.checked)} />
-              <span className="break-words">{record.id} · {record.status ?? "unknown status"} · exit {record.exitCode ?? "unavailable"} · started {record.startedAt ?? "unavailable"}</span>
-            </label>)}
-          </div>
-        </fieldset>
+  return <section ref={sectionRef} data-testid="diagnostic-bundle" aria-labelledby="diagnostic-bundle-title" className="@container space-y-[var(--space-4)] border-t border-[var(--color-border-muted)] p-[var(--space-4)]">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h4 id="diagnostic-bundle-title" className="text-sm font-semibold text-[var(--color-text-primary)]">Diagnostic bundle</h4>
+        <p className="mt-1 text-xs text-[var(--color-text-muted)]">Select records, inspect the exact JSON, then save. Nothing is uploaded.</p>
       </div>
-      <label className="flex items-start gap-2 text-xs text-[var(--color-text-secondary)]">
-        <input type="checkbox" checked={selection.includeFailures} onChange={(event) => {
-          setSelection((current) => ({ ...current, includeFailures: event.target.checked }));
-          setDownloadRequested(false);
+      <span className="rounded-full bg-[var(--color-bg-selected-muted)] px-2 py-1 text-[10px] font-medium text-[var(--color-text-secondary)]">Local only{snapshot ? " · Frozen" : ""}</span>
+    </div>
+    {!snapshot && <Button variant="secondary" size="sm" onClick={capture}>Create diagnostic bundle</Button>}
+    {snapshot && preview !== null && <>
+      <p className="text-xs text-[var(--color-text-muted)]">Snapshot frozen until refreshed. Times are Unix milliseconds; null means unavailable or omitted.</p>
+      <div className="grid min-w-0 items-start gap-[var(--space-4)] @min-[34rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="min-w-0 space-y-[var(--space-4)] rounded-lg border border-[var(--color-border)] p-[var(--space-3)]">
+          <fieldset className="min-w-0">
+            <legend className="mb-2 text-[11px] font-medium uppercase tracking-wide text-[var(--color-text-muted)]">Trace metadata ({snapshot.traces.length})</legend>
+            <div className="max-h-40 space-y-2 overflow-auto">
+              {snapshot.traces.length === 0 && <p className="text-xs text-[var(--color-text-muted)]">No recorded traces in this snapshot.</p>}
+              {snapshot.traces.map((record) => <label key={record.id} className="flex items-start gap-2 text-xs text-[var(--color-text-secondary)]">
+                <input type="checkbox" checked={selection.traceIds.includes(record.id)} onChange={(event) => selectRecord("traceIds", record.id, event.target.checked)} />
+                <span className="break-words">{record.id} · {record.category ?? "unknown category"} · {record.status ?? "unknown status"} · {record.durationMs === null ? "duration unavailable" : `${record.durationMs} ms`} · started {record.startedAt ?? "unavailable"}</span>
+              </label>)}
+            </div>
+          </fieldset>
+          <fieldset className="min-w-0 border-t border-[var(--color-border-muted)] pt-[var(--space-3)]">
+            <legend className="mb-2 text-[11px] font-medium uppercase tracking-wide text-[var(--color-text-muted)]">Job metadata ({snapshot.jobs.length})</legend>
+            <div className="max-h-40 space-y-2 overflow-auto">
+              {snapshot.jobs.length === 0 && <p className="text-xs text-[var(--color-text-muted)]">No jobs in this snapshot.</p>}
+              {snapshot.jobs.map((record) => <label key={record.id} className="flex items-start gap-2 text-xs text-[var(--color-text-secondary)]">
+                <input type="checkbox" checked={selection.jobIds.includes(record.id)} onChange={(event) => selectRecord("jobIds", record.id, event.target.checked)} />
+                <span className="break-words">{record.id} · {record.status ?? "unknown status"} · exit {record.exitCode ?? "unavailable"} · started {record.startedAt ?? "unavailable"}</span>
+              </label>)}
+            </div>
+          </fieldset>
+          <label className="flex items-start gap-2 text-xs text-[var(--color-text-secondary)]">
+            <input type="checkbox" checked={selection.includeFailures} onChange={(event) => {
+              setSelection((current) => ({ ...current, includeFailures: event.target.checked }));
+              setDownloadRequested(false);
+              setSaveError(null);
+            }} />
+            <span>Include recent failure summary ({snapshot.recentFailures.length}): generic code, category, and timing only.</span>
+          </label>
+          <details className="text-xs text-[var(--color-text-muted)]">
+            <summary className="cursor-pointer font-medium">Details deliberately omitted</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5">{snapshot.omittedDetails.map((detail) => <li key={detail}>{detail}</li>)}</ul>
+            <p className="mt-2">Commands and original identifiers are excluded. Failures use OPERATION_FAILED, never exception text. Limited to 100 traces, 100 jobs, and 40 failures.</p>
+          </details>
+        </div>
+        <label className="block min-w-0 space-y-2 text-xs font-medium text-[var(--color-text-secondary)]">
+          <span>Exact JSON to be saved</span>
+          <textarea data-testid="diagnostic-preview" readOnly value={preview} spellCheck={false} rows={18} className="giteye-input block w-full min-w-0 resize-y p-[var(--space-3)] font-mono text-[11px] text-[var(--color-text-primary)]" />
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" size="sm" onClick={capture}>Refresh snapshot (clear selections)</Button>
+        <Button variant="ghost" size="sm" onClick={() => {
+          setSnapshot(null);
+          setSelection(EMPTY_SELECTION);
           setSaveError(null);
-        }} />
-        <span>Include bounded recent failure summary ({snapshot.recentFailures.length}): generic code, git/system category, and timing only.</span>
-      </label>
-      <label className="block space-y-2 text-xs font-medium text-[var(--color-text-secondary)]">
-        <span>Exact JSON to be saved</span>
-        <textarea readOnly value={preview} spellCheck={false} rows={16} className="block w-full min-w-0 resize-y rounded border border-[var(--color-border)] bg-[var(--color-bg-primary)] p-3 font-mono text-xs text-[var(--color-text-primary)]" />
-      </label>
-      <Button variant="secondary" size="sm" onClick={() => {
-        try {
-          downloadDiagnosticPreview(preview);
-          setDownloadRequested(true);
-          setSaveError(null);
-        } catch (error) {
-          setSaveError(error);
           setDownloadRequested(false);
-        }
-      }}>Save previewed JSON</Button>
+        }}>Cancel</Button>
+        <Button variant="primary" size="sm" className="sm:ml-auto" onClick={() => {
+          try {
+            downloadDiagnosticPreview(preview);
+            setDownloadRequested(true);
+            setSaveError(null);
+          } catch (error) {
+            setSaveError(error);
+            setDownloadRequested(false);
+          }
+        }}>Save previewed JSON</Button>
+      </div>
       {downloadRequested && <p role="status" className="text-xs text-[var(--color-text-muted)]">Local download requested for giteye-diagnostics.json. Check your downloads; no data was uploaded.</p>}
       {saveError !== null && <p role="alert" className="text-xs text-[var(--color-danger)]">{formatAppError(saveError)}</p>}
     </>}

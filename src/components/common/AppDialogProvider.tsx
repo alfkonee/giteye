@@ -3,10 +3,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Info, X } from "lucide-react";
@@ -80,6 +83,56 @@ export function useAppDialog() {
   return api;
 }
 
+/** Keyboard and focus handling for themed dialog surfaces, including nested confirmations. */
+export function useAppDialogSurface(
+  open: boolean,
+  onEscape: () => void,
+  initialFocus?: RefObject<HTMLElement | null>,
+) {
+  const ref = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const surface = ref.current;
+    if (!open || !surface) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    (initialFocus?.current ?? surface).focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement === document.body || surface.contains(document.activeElement)) {
+        previous?.focus({ preventScroll: true });
+      }
+    };
+  }, [open, initialFocus]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    // Do not let workspace shortcuts run behind a modal.
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      // A focused Select may already have used Escape to close its listbox.
+      if (!event.defaultPrevented) {
+        event.preventDefault();
+        onEscape();
+      }
+      return;
+    }
+    if (event.key !== "Tab" || event.defaultPrevented) return;
+
+    const surface = event.currentTarget;
+    const controls = surface.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
+    );
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    const active = document.activeElement;
+    const atSurface = active === surface || !surface.contains(active);
+    if (!first || atSurface || active === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  };
+
+  return { ref, onKeyDown };
+}
+
 export function AppDialogProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useState<DialogRequest | null>(null);
   const queueRef = useRef<DialogRequest[]>([]);
@@ -149,52 +202,13 @@ function AppDialog({
 }) {
   const { options } = request;
   const [input, setInput] = useState(request.kind === "prompt" ? request.options.initialValue ?? "" : "");
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const sectionRef = useRef<HTMLElement | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const isPrompt = request.kind === "prompt";
   const isAlert = request.kind === "alert";
   const canSubmit = !isPrompt || request.options.allowEmpty !== false || input.trim().length > 0;
 
-  // Capture the invoker first, then move focus into the dialog; restore on
-  // close so keyboard users never land back at <body>.
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (isPrompt) inputRef.current?.focus();
-    else sectionRef.current?.focus();
-    return () => {
-      if (document.activeElement === document.body) previous?.focus();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onSettle(isAlert ? undefined : request.kind === "confirm" ? false : null);
-        return;
-      }
-      // Trap Tab inside the dialog while it is open.
-      if (event.key === "Tab" && sectionRef.current) {
-        const focusables = sectionRef.current.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])',
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        const active = document.activeElement;
-        if (event.shiftKey && (active === first || !sectionRef.current.contains(active))) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && active === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isAlert, onSettle, request.kind]);
+  const cancel = () => onSettle(isAlert ? undefined : request.kind === "confirm" ? false : null);
+  const surface = useAppDialogSurface(true, cancel, isPrompt ? inputRef : undefined);
 
   const tone = options.tone ?? "default";
   const Icon = tone === "default" ? Info : AlertTriangle;
@@ -202,80 +216,85 @@ function AppDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[260] flex items-center justify-center bg-black/60 px-4 py-8 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[260] flex items-center justify-center bg-black/60 p-[var(--space-4)] backdrop-blur-[2px]"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
-          onSettle(isAlert ? undefined : request.kind === "confirm" ? false : null);
+          cancel();
         }
       }}
     >
       <section
-        ref={sectionRef}
+        {...surface}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="app-dialog-title"
-        className="w-[calc(100vw-2rem)] max-w-xl overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)] outline-none"
+        aria-describedby="app-dialog-message"
+        className="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)] outline-none"
       >
-        <header className="flex items-start gap-3 border-b border-[var(--color-border-muted)] px-4 py-3">
-          <div
-            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]"
-            data-tone={tone}
-          >
-            <Icon
-              className={
-                tone === "danger"
-                  ? "h-4 w-4 text-[var(--color-danger)]"
-                  : tone === "warning"
-                    ? "h-4 w-4 text-[var(--color-warning)]"
-                    : "h-4 w-4 text-[var(--color-accent)]"
-              }
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h2 id="app-dialog-title" className="text-sm font-semibold text-[var(--color-text-primary)]">
-              {options.title}
-            </h2>
-            <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-[var(--color-text-secondary)]">
-              {options.message}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onSettle(isAlert ? undefined : request.kind === "confirm" ? false : null)}
-            className="giteye-btn giteye-btn-ghost giteye-btn-icon giteye-btn-sm"
-            aria-label="Close dialog"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </header>
-
-        <div className="space-y-3 px-4 py-3">
-          {options.detail ? (
-            <pre className="max-h-[42vh] overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-3 font-mono text-[11px] leading-5 text-[var(--color-text-secondary)]">
-              {options.detail}
-            </pre>
-          ) : null}
-          {request.kind === "prompt" ? (
-            <label className="block space-y-1.5 text-xs text-[var(--color-text-secondary)]">
-              {request.options.inputLabel ? <span>{request.options.inputLabel}</span> : null}
-              <Input
-                ref={inputRef}
-                value={input}
-                placeholder={request.options.placeholder}
-                onChange={(event) => setInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && canSubmit) onSettle(input);
-                }}
+        <div tabIndex={isPrompt ? undefined : 0} className="min-h-0 overflow-y-auto focus-visible:outline-offset-[-2px]">
+          <header className="flex items-start gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)]">
+            <div
+              className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]"
+              data-tone={tone}
+            >
+              <Icon
+                className={
+                  tone === "danger"
+                    ? "h-4 w-4 text-[var(--color-danger)]"
+                    : tone === "warning"
+                      ? "h-4 w-4 text-[var(--color-warning)]"
+                      : "h-4 w-4 text-[var(--color-accent)]"
+                }
               />
-            </label>
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 id="app-dialog-title" className="break-words text-sm font-semibold text-[var(--color-text-primary)]">
+                {options.title}
+              </h2>
+              <p id="app-dialog-message" className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-[var(--color-text-secondary)]">
+                {options.message}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={cancel}
+              className="giteye-btn giteye-btn-ghost giteye-btn-icon giteye-btn-sm"
+              aria-label="Close dialog"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </header>
+
+          {options.detail || isPrompt ? (
+            <div className="space-y-[var(--space-3)] border-t border-[var(--color-border-muted)] px-[var(--space-4)] py-[var(--space-3)]">
+              {options.detail ? (
+                <pre tabIndex={0} className="max-h-[42vh] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-[var(--space-3)] font-mono text-[11px] leading-5 text-[var(--color-text-secondary)]">
+                  {options.detail}
+                </pre>
+              ) : null}
+              {request.kind === "prompt" ? (
+                <label className="block space-y-[var(--space-1)] text-xs text-[var(--color-text-secondary)]">
+                  {request.options.inputLabel ? <span>{request.options.inputLabel}</span> : null}
+                  <Input
+                    ref={inputRef}
+                    value={input}
+                    placeholder={request.options.placeholder}
+                    onChange={(event) => setInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && canSubmit) onSettle(input);
+                    }}
+                  />
+                </label>
+              ) : null}
+            </div>
           ) : null}
         </div>
 
-        <footer className="flex items-center justify-end gap-2 border-t border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]/70 px-4 py-2.5">
+        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-[var(--space-2)] border-t border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]/70 px-[var(--space-4)] py-[var(--space-2)]">
           {!isAlert ? (
-            <Button variant="ghost" onClick={() => onSettle(request.kind === "confirm" ? false : null)}>
+            <Button variant="ghost" onClick={cancel}>
               {options.cancelLabel ?? "Cancel"}
             </Button>
           ) : null}

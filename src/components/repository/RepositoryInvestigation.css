@@ -1,0 +1,223 @@
+.repository-investigation {
+  container-type: inline-size;
+  font-size: 13px;
+}
+
+.repository-investigation .investigation-header {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+  padding: var(--space-3) var(--space-page);
+}
+
+.repository-investigation .investigation-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  border-radius: 5px;
+  background: var(--color-bg-surface);
+  color: var(--color-accent);
+}
+
+.repository-investigation .investigation-scope {
+  margin: var(--space-2) 0 var(--space-3);
+  overflow-wrap: anywhere;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.repository-investigation .investigation-scope span {
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+}
+
+.repository-investigation .investigation-badge {
+  border: 1px solid var(--menu-line);
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: var(--menu-muted);
+  font-size: 11px;
+}
+
+.repository-investigation .investigation-nav {
+  width: 190px;
+  border-right: 1px solid var(--menu-line);
+  background: var(--menu-surface);
+  padding: var(--space-2);
+}
+
+.repository-investigation .investigation-tool {
+  width: 100%;
+  min-height: var(--size-nav-row);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: var(--space-2);
+  color: var(--menu-text);
+  text-align: left;
+}
+
+.repository-investigation .investigation-tool:hover {
+  background: var(--menu-hover);
+}
+
+.repository-investigation .investigation-tool.is-selected {
+  border-color: var(--menu-selected-line);
+  background: var(--menu-selected);
+}
+
+.repository-investigation .investigation-tool > span:last-child {
+  color: var(--menu-muted);
+}
+
+.repository-investigation .investigation-content {
+  padding: var(--space-page);
+}
+
+.repository-investigation .investigation-panel,
+.repository-investigation .investigation-health-results,
+.repository-investigation .investigation-command-history {
+  display: grid;
+  gap: var(--space-section);
+}
+
+.repository-investigation .investigation-search-body > form {
+  gap: var(--space-form-row);
+}
+
+.repository-investigation .investigation-card {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-secondary);
+  padding: var(--space-4);
+}
+
+.repository-investigation .investigation-card-heading {
+  margin-bottom: var(--space-4);
+}
+
+.repository-investigation .investigation-group {
+  display: grid;
+  gap: var(--space-form-row);
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--color-border-muted);
+  padding: var(--space-4) var(--space-3);
+}
+
+.repository-investigation .investigation-state {
+  padding: var(--space-3);
+}
+
+.repository-investigation .investigation-health-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.repository-investigation .investigation-health-check {
+  min-width: 0;
+  border: 1px solid var(--color-border-muted);
+  border-radius: 5px;
+  padding: var(--space-3);
+}
+
+.repository-investigation .investigation-input {
+  min-height: var(--size-control);
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: var(--color-bg-primary);
+  padding: 3px var(--space-2);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 400;
+  outline: none;
+}
+
+.repository-investigation .investigation-input:focus-visible {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-accent-muted);
+}
+
+.repository-investigation .investigation-input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.repository-investigation .investigation-textarea {
+  line-height: 1.5;
+}
+
+.repository-investigation .investigation-result-row {
+  padding: var(--space-table-cell) var(--space-3);
+}
+
+.repository-investigation .investigation-results {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-section);
+}
+
+.repository-investigation .investigation-tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  padding: 0 var(--space-page);
+}
+
+.repository-investigation .investigation-tabs button {
+  min-height: var(--size-nav-row);
+  border-bottom: 2px solid transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.repository-investigation .investigation-tabs button[aria-pressed="true"] {
+  border-bottom-color: var(--color-accent);
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.repository-investigation .investigation-command-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--color-border-muted);
+  padding: var(--space-3) var(--space-page);
+}
+
+.repository-investigation .investigation-command-output {
+  max-height: 32rem;
+  overflow: auto;
+  padding: var(--space-3);
+  white-space: pre;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@container (max-width: 850px) {
+  .repository-investigation .investigation-health-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 600px) {
+  .repository-investigation .investigation-nav {
+    width: 150px;
+  }
+
+  .repository-investigation .investigation-tool > span:last-child {
+    display: none;
+  }
+
+  .repository-investigation .investigation-command-bar {
+    flex-wrap: wrap;
+  }
+
+  .repository-investigation .investigation-command-bar input {
+    flex-basis: calc(100% - 65px);
+  }
+}

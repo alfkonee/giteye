@@ -950,6 +950,7 @@ export type GlobalViewType = "repo-hub" | "settings";
 
 export type RepositoryViewType =
   | "workspace"
+  | "changes"
   | "branches"
   | "remotes"
   | "stashes"
@@ -968,7 +969,8 @@ export type RepositoryViewType =
 export type ViewType = RepositoryViewType;
 
 export type AppRoute =
-  | { area: "global"; view: GlobalViewType }
+  | { area: "global"; view: "repo-hub" }
+  | { area: "global"; view: "settings"; section?: "security"; sourceRepoPath?: string }
   | { area: "repository"; view: RepositoryViewType; repoPath: string };
 
 export interface RepositorySessionState {

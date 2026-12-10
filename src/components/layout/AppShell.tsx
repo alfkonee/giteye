@@ -2,12 +2,12 @@ import { Toolbar } from "./Toolbar";
 import { Sidebar } from "./Sidebar";
 import { PanelLayout } from "./PanelLayout";
 import { AppChrome } from "./AppChrome";
-import { RepositoryTabs } from "./RepositoryTabs";
 import { useAppChromeSlots } from "./AppSidebar";
 import { useAppStore } from "../../stores/app-store";
 import { useConflictStore } from "../../stores/conflict-store";
 import { useJobStore, isTerminalStatus } from "../../stores/job-store";
 import { ErrorCallout } from "../common/ErrorCallout";
+import { RepositoryOpenStatus } from "../common/NoticeCenter";
 import { useQuery } from "@tanstack/react-query";
 import { gitQueries } from "../../lib/git-data";
 import { formatAppError } from "../../lib/app-error";
@@ -48,38 +48,42 @@ export function AppShell() {
       leading={chrome.leading}
       trailing={chrome.trailing}
     >
-      <div className="flex h-full min-h-0 w-full flex-col bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]">
-        <RepositoryTabs />
-        <Toolbar
-          repoName={repoInfo?.name ?? fallbackRepoName}
-          currentBranch={repoInfo?.currentBranch}
-          isClean={repoInfo?.isClean}
-          submoduleParent={repoInfo?.submoduleParent ?? null}
-        />
-        {error ? (
-          <div className="giteye-banner border-b border-[var(--color-border)] p-3">
-            <ErrorCallout message={`Failed to load repository snapshot: ${formatAppError(error)}`} />
-          </div>
-        ) : null}
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          <Sidebar />
-          <div className="min-w-0 flex-1 overflow-hidden">
+      <div className="giteye-workspace-frame relative flex h-full min-h-0 w-full">
+        <Sidebar />
+        <div className="giteye-workspace-paper flex min-h-0 min-w-0 flex-1 flex-col">
+          <Toolbar
+            repoName={repoInfo?.name ?? fallbackRepoName}
+            currentBranch={repoInfo?.currentBranch}
+            isClean={repoInfo?.isClean}
+            submoduleParent={repoInfo?.submoduleParent ?? null}
+          />
+          {error ? (
+            <div className="giteye-banner border-b border-[var(--color-border)] p-3">
+              <ErrorCallout message={`Failed to load repository snapshot: ${formatAppError(error)}`} />
+            </div>
+          ) : null}
+          <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             <PanelLayout />
           </div>
+          <StatusBar
+            repoName={repoInfo?.name ?? fallbackRepoName}
+            branchName={repoInfo?.currentBranch}
+            ahead={repoInfo?.ahead ?? 0}
+            behind={repoInfo?.behind ?? 0}
+            isClean={repoInfo?.isClean}
+            submoduleParent={repoInfo?.submoduleParent ?? null}
+            activeView={activeView}
+            operation={operation}
+            onOpenOperation={() => {
+              const state = useAppStore.getState();
+              if (!state.activeRepoPath) return;
+              if (state.activeView !== "workspace" && state.activeView !== "changes") {
+                state.setActiveView("workspace");
+              }
+              useConflictStore.getState().open(state.activeRepoPath);
+            }}
+          />
         </div>
-        <StatusBar
-          repoName={repoInfo?.name ?? fallbackRepoName}
-          branchName={repoInfo?.currentBranch}
-          isClean={repoInfo?.isClean}
-          submoduleParent={repoInfo?.submoduleParent ?? null}
-          activeView={activeView}
-          operation={operation}
-          onOpenOperation={() => {
-            if (!activeRepoPath) return;
-            useAppStore.getState().setActiveView("workspace");
-            useConflictStore.getState().open(activeRepoPath);
-          }}
-        />
       </div>
     </AppChrome>
   );
@@ -88,6 +92,8 @@ export function AppShell() {
 function StatusBar({
   repoName,
   branchName,
+  ahead,
+  behind,
   isClean,
   activeView,
   operation,
@@ -96,6 +102,8 @@ function StatusBar({
 }: {
   repoName?: string;
   branchName?: string;
+  ahead: number;
+  behind: number;
   isClean?: boolean;
   activeView: ViewType;
   submoduleParent?: RepositoryParent | null;
@@ -115,6 +123,11 @@ function StatusBar({
         >
           <GitBranch className="h-3 w-3 shrink-0" />
           <span className="truncate">{branchName}</span>
+        </span>
+      )}
+      {(ahead > 0 || behind > 0) && (
+        <span className="giteye-chip shrink-0 px-1.5 tabular-nums" title="Compared with the local upstream tracking reference">
+          {ahead} ahead · {behind} behind
         </span>
       )}
       {submoduleParent ? (
@@ -153,6 +166,7 @@ function StatusBar({
         </button>
       ) : null}
       <CommandLogStatusButton />
+      <RepositoryOpenStatus />
       <span className="giteye-status-optional ml-auto truncate px-1 capitalize text-[var(--color-text-subtle)]">
         {getViewDefinition(activeView).label}
       </span>

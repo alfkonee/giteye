@@ -1,16 +1,15 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   AlertCircle,
-  CheckCircle2,
+  ArrowDown,
   FolderGit2,
   GitBranch,
   GitCommitHorizontal,
   HardDrive,
   RefreshCw,
   Search,
-  ShieldCheck,
+  ArrowUp,
   TerminalSquare,
-  type LucideIcon,
 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gitMutations, gitQueries } from "../../lib/git-data";
@@ -20,6 +19,7 @@ import type { Submodule, SubmoduleForeachStatus, Worktree } from "../../types/gi
 import { appDialog } from "../common/AppDialogProvider";
 import { EmptyState } from "../common/EmptyState";
 import { Button } from "../ui";
+import "./WorktreesSubmodules.css";
 
 type WorktreeRow = {
   key: string;
@@ -46,11 +46,11 @@ type SubmoduleRow = {
   name: string;
   url: string;
   pinnedCommit: string;
-  pinnedVersion: string | null;
   currentCommit: string;
   behind: number;
   ahead: number;
   branch: string;
+  checkoutRef: string;
   recursive: string;
   status: string;
   isInitialized: boolean;
@@ -73,6 +73,9 @@ type CreateWorktreeForm = {
 
 type WorkspaceSection = "worktrees" | "submodules";
 
+type WorktreeRemoval = { repoPath: string; row: WorktreeRow; detail: string };
+type SubmoduleUpdate = { repoPath: string; path: string | null; remote: boolean; recursive: boolean };
+
 interface WorktreesSubmodulesProps {
   /** Which workspace surface to show. Mirrors the sidebar view so both stay in sync. */
   section?: WorkspaceSection;
@@ -91,6 +94,12 @@ const STATUS_LABELS: Record<string, string> = {
 
 function shortHash(hash: string | null) {
   return hash ? hash.slice(0, 7) : "—";
+}
+
+function previewArgument(value: string, placeholder: string) {
+  const argument = value.trim();
+  if (!argument) return placeholder;
+  return /^[\w./:@%+=,-]+$/.test(argument) ? argument : `'${argument.replace(/'/g, "'\\''")}'`;
 }
 
 function formatRelativeTime(value: string | null) {
@@ -145,17 +154,17 @@ function toWorktreeRow(worktree: Worktree, activeRepoPath: string): WorktreeRow 
 
   return {
     key: worktree.path,
-    name: worktree.isCurrent ? "Main (current)" : branch,
+    name: worktree.path.split(/[\\/]/).filter(Boolean).pop() || worktree.path,
     path: worktree.path,
     branch,
-    head: shortHash(worktree.head),
+    head: worktree.head ?? "—",
     status,
-    aheadBehind: worktree.ahead || worktree.behind ? `${worktree.ahead} / ${worktree.behind}` : "—",
+    aheadBehind: `${worktree.ahead} / ${worktree.behind}`,
     updated: formatRelativeTime(worktree.updatedAt),
     action: worktree.isCurrent || worktree.path === activeRepoPath ? "Open" : "Switch",
     modifiedFiles: worktree.modifiedFiles,
     stagedFiles: worktree.stagedFiles,
-    isCurrent: worktree.isCurrent,
+    isCurrent: worktree.isCurrent || worktree.path === activeRepoPath,
     isDetached: worktree.isDetached,
     isLocked: worktree.isLocked,
     lockReason: worktree.lockReason,
@@ -171,7 +180,7 @@ function toSubmoduleRow(
   const ahead = foreachStatus?.ahead ?? submodule.ahead ?? 0;
   const initialized = foreachStatus?.initialized ?? submodule.isInitialized;
   const status = formatStatus(
-    foreachStatus?.status ?? submodule.status,
+    foreachStatus?.status === "Conflict" || (foreachStatus?.status === "Modified" && submodule.status !== "Conflict") ? foreachStatus.status : submodule.status,
     !initialized ? "Not initialized" : behind > 0 ? "Updates available" : "Up to date",
   );
 
@@ -180,12 +189,12 @@ function toSubmoduleRow(
     path: submodule.path,
     name: submodule.name || submodule.path,
     url: submodule.url ?? "—",
-    pinnedCommit: shortHash(submodule.pinnedCommit),
-    pinnedVersion: null,
-    currentCommit: shortHash(foreachStatus?.head ?? submodule.currentCommit),
+    pinnedCommit: submodule.pinnedCommit ?? "—",
+    currentCommit: (foreachStatus?.head ?? submodule.currentCommit) || "—",
     behind,
     ahead,
-    branch: foreachStatus?.branch ?? submodule.branch ?? "—",
+    branch: submodule.branch ?? "—",
+    checkoutRef: foreachStatus?.detached ? "Detached HEAD" : foreachStatus?.branch ?? "—",
     recursive: submodule.isRecursive ? "Yes" : "No",
     status,
     isInitialized: initialized,
@@ -200,27 +209,6 @@ function rowMatchesFilter(values: Array<string | number | null | undefined>, fil
   return values.some((value) => String(value ?? "").toLowerCase().includes(query));
 }
 
-function HealthCard({
-  title,
-  value,
-  icon: Icon,
-  tone = "success",
-}: {
-  title: string;
-  value: string;
-  icon: LucideIcon;
-  tone?: "success" | "accent";
-}) {
-  return (
-    <div className="inline-flex min-w-0 items-center gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-2">
-      <div className="flex min-w-0 items-center gap-2 text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
-        <Icon className={tone === "accent" ? "h-4 w-4 text-[var(--color-accent)]" : "h-4 w-4 text-[var(--color-success)]"} />
-        {title}
-      </div>
-      <p className="truncate text-sm font-semibold">{value}</p>
-    </div>
-  );
-}
 
 function StatusDot({ status }: { status: string }) {
   const normalized = status.toLowerCase();
@@ -238,10 +226,8 @@ function QueryNote({ loading, error }: { loading: boolean; error: unknown }) {
 
 
 
-const WORKTREE_GRID =
-  "grid-cols-[minmax(10rem,1.1fr)_minmax(15rem,1.5fr)_minmax(10rem,1.1fr)_minmax(7.5rem,0.8fr)_minmax(5rem,0.65fr)_minmax(6rem,0.7fr)_minmax(8rem,0.55fr)]";
-const SUBMODULE_GRID =
-  "grid-cols-[minmax(10rem,1fr)_minmax(14rem,1.25fr)_minmax(6rem,0.65fr)_minmax(6rem,0.65fr)_minmax(4rem,0.45fr)_minmax(9rem,0.85fr)_minmax(5.5rem,0.55fr)_minmax(8rem,0.8fr)_minmax(8rem,0.6fr)]";
+const WORKTREE_GRID = "topology-worktree-grid";
+const SUBMODULE_GRID = "topology-submodule-grid";
 
 const EMPTY_ADD_SUBMODULE_FORM: AddSubmoduleForm = {
   url: "",
@@ -309,6 +295,43 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
   const [isCreateWorktreeOpen, setIsCreateWorktreeOpen] = useState(false);
   const [createWorktreeForm, setCreateWorktreeForm] =
     useState<CreateWorktreeForm>(EMPTY_CREATE_WORKTREE_FORM);
+  const [forceRemoval, setForceRemoval] = useState<WorktreeRemoval | null>(null);
+  const [typedRemovalPath, setTypedRemovalPath] = useState("");
+  const [updateReview, setUpdateReview] = useState<SubmoduleUpdate | null>(null);
+  const dialogTrigger = useRef<HTMLElement | null>(null);
+  const rememberDialogTrigger = () => {
+    dialogTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  };
+  const dialogOpen = isCreateWorktreeOpen || isAddSubmoduleOpen || !!forceRemoval || !!updateReview;
+  useEffect(() => {
+    if (!dialogOpen) return;
+    const trigger = dialogTrigger.current;
+    return () => trigger?.focus();
+  }, [dialogOpen]);
+
+  const handleDialogKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (isCreateWorktreeOpen) closeCreateWorktreeDialog();
+      else if (isAddSubmoduleOpen) closeAddSubmoduleDialog();
+      else if (forceRemoval) setForceRemoval(null);
+      else setUpdateReview(null);
+      event.stopPropagation();
+    }
+    if (event.key !== "Tab") return;
+    const controls = event.currentTarget.querySelectorAll<HTMLElement>(
+      'input:not(:disabled), button:not(:disabled), [tabindex="0"]',
+    );
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  };
 
   const foreachStatusByPath = new Map((foreachStatusQuery.data ?? []).map((row) => [row.path, row]));
   const allWorktreeRows = activeRepoPath ? (worktreesQuery.data ?? []).map((worktree) => toWorktreeRow(worktree, activeRepoPath)) : [];
@@ -318,21 +341,19 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
   const selectedWorktree = worktreeRows.find((worktree) => worktree.path === selectedWorktreePath) ?? worktreeRows.find((worktree) => worktree.prunable || worktree.isDetached || worktree.isLocked) ?? worktreeRows.find((worktree) => !worktree.isCurrent) ?? worktreeRows[0] ?? null;
   const selectedSubmodule = submoduleRows.find((submodule) => submodule.path === selectedSubmodulePath) ?? submoduleRows.find((submodule) => !submodule.isInitialized || submodule.behind > 0 || submodule.hasChanges) ?? submoduleRows[0] ?? null;
   const outdatedSubmodules = allSubmoduleRows.filter((submodule) => submodule.behind > 0).length;
-  const dirtyWorktrees = allWorktreeRows.filter((worktree) => worktree.status !== "Clean").length;
+  const dirtyWorktrees = allWorktreeRows.filter((worktree) => worktree.modifiedFiles > 0 || worktree.stagedFiles > 0).length;
   const lockedWorktrees = allWorktreeRows.filter((worktree) => worktree.isLocked).length;
   const detachedWorktrees = allWorktreeRows.filter((worktree) => worktree.isDetached).length;
-  const workspaceHealth = activeRepoPath ? (dirtyWorktrees || outdatedSubmodules ? "Needs attention" : "Good") : "No repository";
-  const submoduleHealth = allSubmoduleRows.length === 0 ? "None" : outdatedSubmodules ? `${outdatedSubmodules} behind` : "Up to date";
-  const worktreeHealth = allWorktreeRows.length === 0 ? "None" : `${allWorktreeRows.length} active`;
-  const summaryText = allSubmoduleRows.length === 0 ? "no submodules" : outdatedSubmodules ? `${outdatedSubmodules} need updates` : "submodules up to date";
   const isSubmoduleMutating = addSubmodule.isPending || updateSubmodule.isPending || syncSubmodules.isPending || bumpSubmodule.isPending || submoduleInitUpdate.isPending || submoduleSetBranch.isPending;
   const mutationError = addSubmodule.error ?? updateSubmodule.error ?? syncSubmodules.error ?? bumpSubmodule.error ?? submoduleInitUpdate.error ?? submoduleSetBranch.error ?? foreachStatusQuery.error;
-  const canMutateSubmodules = submoduleRows.length > 0 && !isSubmoduleMutating;
+  const canMutateSubmodules = allSubmoduleRows.length > 0 && !isSubmoduleMutating;
   const isWorktreeMutating = createWorktree.isPending || removeWorktreeDryRun.isPending || removeWorktree.isPending || pruneWorktrees.isPending || moveWorktree.isPending || lockWorktree.isPending || unlockWorktree.isPending || repairWorktree.isPending;
   const worktreeMutationError = createWorktree.error ?? removeWorktreeDryRun.error ?? removeWorktree.error ?? openRepository.error ?? pruneWorktrees.error ?? pruneWorktreesDryRun.error ?? moveWorktree.error ?? lockWorktree.error ?? unlockWorktree.error ?? repairWorktree.error ?? repairWorktreeDryRun.error;
   const worktreeError = actionError ?? (worktreeMutationError ? formatAppError(worktreeMutationError) : null);
 
   const openCreateWorktreeDialog = () => {
+    rememberDialogTrigger();
+    createWorktree.reset();
     setActionError(null);
     setCreateWorktreeForm(EMPTY_CREATE_WORKTREE_FORM);
     setIsCreateWorktreeOpen(true);
@@ -373,20 +394,18 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
     openRepository.mutate(worktreePath);
   };
 
-  const handleMoveWorktree = async (row: WorktreeRow) => {
-    const newPath = await appDialog.prompt("Move the worktree to this new path.", row.path, "Move worktree");
-    if (!newPath?.trim() || newPath.trim() === row.path) return;
+  const handleMoveWorktree = async (row: WorktreeRow, destination: string) => {
+    const newPath = destination.trim();
+    if (!newPath || newPath === row.path) return;
     if (!(await appDialog.confirm(
-      `Move worktree\n\nFrom: ${row.path}\nTo: ${newPath.trim()}?`,
+      `Move worktree\n\nFrom: ${row.path}\nTo: ${newPath}?`,
       "Move worktree?",
     ))) return;
     setActionError(null);
-    moveWorktree.mutate({ path: row.path, newPath: newPath.trim() });
+    if (useAppStore.getState().activeRepoPath === activeRepoPath) moveWorktree.mutate({ path: row.path, newPath });
   };
 
-  const handleLockWorktree = async (row: WorktreeRow) => {
-    const reason = await appDialog.prompt("Enter an optional lock reason.", row.lockReason ?? "", "Lock worktree");
-    if (reason === null) return;
+  const handleLockWorktree = (row: WorktreeRow, reason: string) => {
     setActionError(null);
     lockWorktree.mutate({ path: row.path, reason: reason.trim() || null });
   };
@@ -429,8 +448,9 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
   };
 
   const handleRemoveWorktree = async (row: WorktreeRow, force: boolean) => {
+    if (!activeRepoPath || row.isCurrent) return;
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const worktreePath = row.path;
-    const mode = force ? "force remove" : "remove";
     setActionError(null);
     let dryRunLines: string[];
     try {
@@ -440,25 +460,19 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
       return;
     }
 
-    const details = worktreeRemovalDetails(row, dryRunLines);
-    if (!(await appDialog.confirm(
-      `${mode[0].toUpperCase()}${mode.slice(1)} worktree at ${worktreePath}?\n\n${details}`,
-      force ? "Force remove worktree?" : "Remove worktree?",
-      force ? "danger" : "warning",
-    ))) return;
-    if (force && (row.modifiedFiles > 0 || row.stagedFiles > 0 || row.isLocked)) {
-      const typedPath = await appDialog.prompt(
-        `Force removing this worktree can discard dirty or locked state. Type the full path to confirm:\n\n${worktreePath}`,
-        "",
-        "Confirm force removal",
-      );
-      if (typedPath !== worktreePath) {
-        setActionError("Force remove canceled: typed path did not match the worktree path.");
-        return;
-      }
+    if (useAppStore.getState().activeRepoPath !== activeRepoPath) return;
+    const detail = worktreeRemovalDetails(row, dryRunLines);
+    if (force) {
+      dialogTrigger.current = trigger;
+      setTypedRemovalPath("");
+      setForceRemoval({ repoPath: activeRepoPath, row, detail });
+      return;
     }
-
-    removeWorktree.mutate({ path: worktreePath, force });
+    if (!(await appDialog.confirm(
+      `Remove worktree at ${worktreePath}?\n\nThis deletes the selected working directory. The current worktree cannot be removed.\n\n${detail}`,
+      "Remove worktree?",
+    ))) return;
+    if (useAppStore.getState().activeRepoPath === activeRepoPath) removeWorktree.mutate({ path: worktreePath, force: false });
   };
 
   const handlePreviewPrune = async () => {
@@ -495,6 +509,8 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
   };
 
   const openAddSubmoduleDialog = () => {
+    rememberDialogTrigger();
+    addSubmodule.reset();
     setActionError(null);
     setAddSubmoduleForm(EMPTY_ADD_SUBMODULE_FORM);
     setIsAddSubmoduleOpen(true);
@@ -531,19 +547,18 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
     );
   };
 
-  const handleSubmoduleInitUpdate = async (path: string | null, remoteDefault: boolean) => {
-    const target = path ?? "all submodules";
-    const defaultText = remoteDefault ? " Choose Continue to follow configured branch tracking." : "";
-    const remote = await appDialog.confirm(
-      `Fetch remote tracking branches while updating ${target}?${defaultText}`,
-      "Follow remote tracking?",
-    );
-    const recursive = true;
-    if (!(await appDialog.confirm(
-      `Run recursive init/update for ${target}${remote ? " with remote tracking" : ""}?`,
-      "Update submodules?",
-    ))) return;
+  const handleSubmoduleInitUpdate = (path: string | null) => {
+    if (!activeRepoPath) return;
+    rememberDialogTrigger();
+    setUpdateReview({ repoPath: activeRepoPath, path, remote: false, recursive: true });
+  };
+
+  const submitSubmoduleUpdate = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!updateReview || updateReview.repoPath !== activeRepoPath || isSubmoduleMutating) return;
+    const { path, recursive, remote } = updateReview;
     setActionError(null);
+    setUpdateReview(null);
     submoduleInitUpdate.mutate({ path, recursive, remote });
   };
 
@@ -566,7 +581,7 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
 
   const handleBumpSubmodule = async (row: SubmoduleRow) => {
     if (!(await appDialog.confirm(
-      `Bump ${row.path} in the parent repository to its current submodule commit?`,
+      `Stage the current commit of ${row.path} in the parent repository?\n\nRecorded gitlink: ${row.pinnedCommit}\nCurrent checkout: ${row.currentCommit}\n\nThis does not fetch or update the submodule. Review and commit the staged gitlink in Changes. Nested module changes need their own commits first.`,
       "Bump submodule pointer?",
     ))) return;
     setActionError(null);
@@ -575,7 +590,7 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
 
   const handlePinnedSubmoduleUpdate = async (row: SubmoduleRow) => {
     if (!(await appDialog.confirm(
-      `Update ${row.path} to the commit pinned by the parent repository?`,
+      `Update ${row.path} to the commit recorded in the parent index?\n\nParent HEAD gitlink: ${row.pinnedCommit}\nCurrent checkout: ${row.currentCommit}\n${row.recursive === "Yes" ? "Includes nested submodules." : "Selected module only."}\nIf a different gitlink is staged, Git uses that staged commit. No remote branch update or parent commit is performed. Local changes can prevent checkout; review the command log if the update stops partway.`,
       "Update submodule?",
     ))) return;
     setActionError(null);
@@ -587,47 +602,28 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
     syncSubmodules.mutate({ recursive: true });
   };
 
+  const updateRow = updateReview?.path ? allSubmoduleRows.find((row) => row.path === updateReview.path) : undefined;
+
   return (
-    <section className="flex h-full min-h-0 flex-col bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-5 py-3">
+    <section className="topology-workspace flex h-full min-h-0 flex-col bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]">
+      <header className="topology-header" inert={dialogOpen}>
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight">{activeWorkspaceSection === "worktrees" ? "Worktrees" : "Submodules"}</h1>
-          <p className="text-xs text-[var(--color-text-muted)]">Focus on one workspace surface at a time; details and risky actions stay in the context panel.</p>
+          <h1>{activeWorkspaceSection === "worktrees" ? "Worktrees" : "Submodules"}</h1>
+          <p>{activeWorkspaceSection === "worktrees"
+            ? `${allWorktreeRows.length} linked worktrees · ${dirtyWorktrees} with local changes`
+            : `${allSubmoduleRows.length} submodules · ${outdatedSubmodules} behind their upstream`}</p>
         </div>
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-          <HealthCard title="Workspace" value={workspaceHealth} icon={CheckCircle2} />
-          <HealthCard title="Submodules" value={submoduleHealth} icon={ShieldCheck} />
-          <HealthCard title="Worktrees" value={worktreeHealth} icon={FolderGit2} tone="accent" />
-        </div>
+        <nav className="topology-tabs" aria-label="Repository workspace">
+          <button type="button" aria-current={activeWorkspaceSection === "worktrees" ? "page" : undefined} onClick={() => setActiveWorkspaceSection("worktrees")}>Worktrees <span>{allWorktreeRows.length}</span></button>
+          <button type="button" aria-current={activeWorkspaceSection === "submodules" ? "page" : undefined} onClick={() => setActiveWorkspaceSection("submodules")}>Submodules <span>{allSubmoduleRows.length}</span></button>
+        </nav>
       </header>
 
-      <div className="flex items-center justify-between gap-3 border-b border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] px-5 py-3">
-        <div className="inline-flex rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-1">
-          <button
-            type="button"
-            onClick={() => setActiveWorkspaceSection("worktrees")}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${activeWorkspaceSection === "worktrees" ? "giteye-nav-active" : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]"}`}
-          >
-            Worktrees <span className="ml-2 text-xs text-[var(--color-text-muted)]">{allWorktreeRows.length}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveWorkspaceSection("submodules")}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${activeWorkspaceSection === "submodules" ? "giteye-nav-active" : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]"}`}
-          >
-            Submodules <span className="ml-2 text-xs text-[var(--color-text-muted)]">{allSubmoduleRows.length}</span>
-          </button>
-        </div>
-        <div className="text-xs text-[var(--color-text-muted)]">
-          {worktreeRows.length} worktrees · {submoduleRows.length} submodules · {summaryText}
-        </div>
-      </div>
-
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-auto p-3 xl:grid-cols-[minmax(0,1fr)_340px] xl:overflow-hidden">
-        <main className="min-h-[420px] overflow-hidden xl:min-h-0">
+      <div className="topology-layout">
+        <main className="topology-main" inert={dialogOpen}>
           {activeWorkspaceSection === "worktrees" ? (
-            <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-muted)] px-4 py-3">
+            <section className="topology-list flex h-full min-h-0 flex-col overflow-hidden">
+              <div className="topology-toolbar">
                 <div className="min-w-0">
                   <div className="flex items-baseline gap-3">
                     <h2 className="text-base font-semibold">Worktrees</h2>
@@ -637,13 +633,13 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                   <p className="mt-1 text-xs text-[var(--color-text-muted)]">{detachedWorktrees} detached · {lockedWorktrees} locked · select a row for move, lock, repair, and remove.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex w-56 items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-xs text-[var(--color-text-muted)]">
+                  <label className="topology-filter">
                     <Search className="h-4 w-4" />
-                    <input value={worktreeFilter} onChange={(event) => setWorktreeFilter(event.target.value)} placeholder="Filter worktrees" className="min-w-0 flex-1 bg-transparent text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)]" />
+                    <input aria-label="Filter worktrees" value={worktreeFilter} onChange={(event) => setWorktreeFilter(event.target.value)} placeholder="Filter worktrees" className="min-w-0 flex-1 bg-transparent text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)]" />
                   </label>
                   <Button variant="primary" disabled={!activeRepoPath || isWorktreeMutating} onClick={openCreateWorktreeDialog}>{createWorktree.isPending ? "Creating…" : "Create Worktree"}</Button>
                   <Button variant="secondary" disabled={!activeRepoPath || pruneWorktreesDryRun.isPending} onClick={handlePreviewPrune}>Preview prune</Button>
-                  <Button variant="secondary" iconOnly icon={<RefreshCw className={`h-4 w-4 ${pruneWorktrees.isPending ? "animate-spin" : ""}`} />} disabled={!activeRepoPath || pruneWorktrees.isPending} onClick={handlePruneWorktrees} title="Prune stale worktrees">Prune stale worktrees</Button>
+                  <Button variant="secondary" icon={<RefreshCw className={`h-4 w-4 ${pruneWorktrees.isPending ? "animate-spin" : ""}`} />} disabled={!activeRepoPath || pruneWorktrees.isPending} onClick={handlePruneWorktrees}>Prune stale…</Button>
                 </div>
               </div>
               {prunePreviewPaths.length > 0 ? (
@@ -652,115 +648,141 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                 </div>
               ) : null}
               <div className="min-h-0 flex-1 overflow-auto">
-                <div className={`sticky top-0 z-10 grid min-w-[1040px] ${WORKTREE_GRID} border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] px-4 py-2 text-xs uppercase tracking-wide text-[var(--color-text-muted)]`}><span>Name</span><span>Path</span><span>Branch / HEAD</span><span>Status</span><span>A/B</span><span>Updated</span><span className="text-right">Primary</span></div>
+                <div className={`topology-column-head grid ${WORKTREE_GRID}`}><span>Worktree / branch</span><span>State</span><span>HEAD</span><span>Ahead / behind</span></div>
                 {worktreeRows.length > 0 ? (
                   worktreeRows.map((row) => (
-                    <div key={row.key} className={`grid min-w-[1040px] cursor-pointer ${WORKTREE_GRID} items-center border-b border-[var(--color-border-muted)] px-4 py-3 text-sm last:border-b-0 ${selectedWorktree?.key === row.key ? "bg-[var(--color-bg-hover)]" : "hover:bg-[var(--color-bg-surface)]"}`} onClick={() => setSelectedWorktreePath(row.path)}>
-                      <span className="inline-flex min-w-0 items-center gap-2 font-medium"><FolderGit2 className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" /><span className="truncate">{row.name}</span></span>
-                      <span className="truncate text-[var(--color-text-secondary)]">{row.path}</span>
-                      <span className="min-w-0"><span className="truncate">{row.branch}</span><br /><span className="font-mono text-xs text-[var(--color-text-muted)]">{row.head}</span></span>
-                      <span className={row.status === "Dirty" || row.status === "Locked" || row.prunable ? "text-[var(--color-warning)]" : "text-[var(--color-success)]"}><StatusDot status={row.status} /> <span className="ml-1">{row.prunable ? "Prunable" : row.status}</span></span>
-                      <span>{row.aheadBehind}</span>
-                      <span className="text-[var(--color-text-secondary)]">{row.updated}</span>
-                      <span className="flex justify-end">
+                    <div key={row.key} role="group" aria-label={`${row.name}${row.isCurrent ? ", current worktree" : ""}${selectedWorktree?.key === row.key ? ", selected" : ""}`} tabIndex={0} data-selected={selectedWorktree?.key === row.key} className={`topology-row grid ${WORKTREE_GRID}`} onClick={() => setSelectedWorktreePath(row.path)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setSelectedWorktreePath(row.path); } }}>
+                      <span className="min-w-0">
+                        <span className="topology-row-title"><FolderGit2 /><strong>{row.name}</strong>{row.isCurrent ? <small>Current</small> : null}</span>
+                        <span className="topology-row-path" title={row.path}>{row.path}</span>
+                        <span className="topology-row-ref" title={row.branch}><GitBranch /> {row.branch} · {row.updated}</span>
+                      </span>
+                      <span className="topology-state"><span><StatusDot status={row.status} /> {row.prunable ? "Prunable" : row.status}</span>{row.modifiedFiles || row.stagedFiles ? <small>{row.modifiedFiles} modified · {row.stagedFiles} staged</small> : null}{row.isLocked ? <small title={row.lockReason ?? undefined}>{row.lockReason || "Locked"}</small> : null}</span>
+                      <code title={row.head}>{shortHash(row.head)}</code>
+                      <span className="topology-row-tail"><span>{row.aheadBehind}</span>
                         <Button variant="secondary" size="sm" disabled={openRepository.isPending} onClick={(event) => { event.stopPropagation(); handleOpenWorktree(row.path); }}><TerminalSquare className="h-3 w-3" />{row.action}</Button>
                       </span>
                     </div>
                   ))
                 ) : (
-                  <EmptyState title={activeRepoPath ? "No worktrees returned by the repository." : "Open a repository to load worktrees."} />
+                  <EmptyState title={worktreeFilter.trim() && allWorktreeRows.length ? "No worktrees match your filter." : activeRepoPath ? "No worktrees returned by the repository." : "Open a repository to load worktrees."} />
                 )}
               </div>
-              <p className="border-t border-[var(--color-border-muted)] px-5 py-3 text-xs text-[var(--color-text-muted)]">{worktreeError ?? "Open/Switch stays in-row. Advanced and destructive actions require row selection."}</p>
+              <p className="topology-footnote" role={worktreeError ? "alert" : undefined}>{worktreeError ?? "Linked directories share Git objects, not local edits. Select a worktree to manage its location and metadata."}</p>
             </section>
           ) : (
-            <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-panel)]">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-muted)] px-4 py-3">
+            <section className="topology-list flex h-full min-h-0 flex-col overflow-hidden">
+              <div className="topology-toolbar">
                 <div className="min-w-0">
                   <div className="flex items-baseline gap-3">
                     <h2 className="text-base font-semibold">Submodules</h2>
                     <span className="text-sm text-[var(--color-text-muted)]">{submoduleRows.length} / {allSubmoduleRows.length}</span>
                     <QueryNote loading={Boolean(activeRepoPath && (submodulesQuery.isLoading || foreachStatusQuery.isLoading))} error={submodulesQuery.error ?? mutationError} />
                   </div>
-                  <p className="mt-1 text-xs text-[var(--color-text-muted)]">{outdatedSubmodules} behind · recursive details are collapsed until needed.</p>
+                  <p className="mt-1 text-xs text-[var(--color-text-muted)]">Pinned is the parent gitlink; current is the module checkout. Updates run only when requested.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex w-56 items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-xs text-[var(--color-text-muted)]">
+                  <label className="topology-filter">
                     <Search className="h-4 w-4" />
-                    <input value={submoduleFilter} onChange={(event) => setSubmoduleFilter(event.target.value)} placeholder="Filter submodules" className="min-w-0 flex-1 bg-transparent text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)]" />
+                    <input aria-label="Filter submodules" value={submoduleFilter} onChange={(event) => setSubmoduleFilter(event.target.value)} placeholder="Filter submodules" className="min-w-0 flex-1 bg-transparent text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)]" />
                   </label>
                   <Button variant="primary" disabled={!activeRepoPath || isSubmoduleMutating} onClick={openAddSubmoduleDialog}>{addSubmodule.isPending ? "Adding…" : "Add Submodule"}</Button>
-                  <Button variant="secondary" disabled={!canMutateSubmodules} onClick={() => handleSubmoduleInitUpdate(null, true)}>Init/update recursive</Button>
+                  <Button variant="secondary" disabled={!canMutateSubmodules} onClick={() => handleSubmoduleInitUpdate(null)}>Init/update recursive</Button>
                   <Button variant="secondary" disabled={!canMutateSubmodules} onClick={() => void handleSyncSubmodules()}>Sync recursive</Button>
                   <Button variant="secondary" disabled={!activeRepoPath || foreachStatusQuery.isFetching} onClick={() => { void foreachStatusQuery.refetch(); }}>Refresh foreach</Button>
                 </div>
               </div>
               <div className="min-h-0 flex-1 overflow-auto">
-                <div className={`sticky top-0 z-10 grid min-w-[1040px] ${SUBMODULE_GRID} border-b border-[var(--color-border-muted)] bg-[var(--color-bg-secondary)] px-4 py-2 text-xs uppercase tracking-wide text-[var(--color-text-muted)]`}><span>Submodule</span><span>Remote</span><span>Pinned</span><span>Current</span><span>A/B</span><span>Branch</span><span>Recursive</span><span>Status</span><span className="text-right">Primary</span></div>
+                <div className={`topology-column-head grid ${SUBMODULE_GRID}`}><span>Path / tracking</span><span>Pinned</span><span>Current</span><span>State</span></div>
                 {submoduleRows.length > 0 ? (
                   submoduleRows.map((row) => (
-                    <div key={row.key} className={`grid min-w-[1040px] cursor-pointer ${SUBMODULE_GRID} items-center border-b border-[var(--color-border-muted)] px-4 py-3 text-sm last:border-b-0 ${selectedSubmodule?.key === row.key ? "bg-[var(--color-bg-hover)]" : "hover:bg-[var(--color-bg-surface)]"}`} onClick={() => setSelectedSubmodulePath(row.path)}>
-                      <span className="inline-flex min-w-0 items-center gap-2 font-medium"><HardDrive className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" /><span className="truncate">{row.name}</span></span>
-                      <span className="truncate text-[var(--color-text-secondary)]">{row.url}</span>
-                      <span className="font-mono text-xs">{row.pinnedCommit}{row.pinnedVersion ? ` v${row.pinnedVersion}` : ""}</span>
-                      <span className="font-mono text-xs">{row.currentCommit}</span>
-                      <span className={row.behind === 0 && row.ahead === 0 ? "" : "text-[var(--color-danger)]"}>{row.ahead}/{row.behind}</span>
-                      <span>{row.branch}<br /><span className={row.behind === 0 ? "text-[var(--color-success)]" : "text-[var(--color-warning)]"}>{row.behind === 0 ? "Tracking" : `Behind ${row.behind}`}</span></span>
-                      <span>{row.recursive}</span>
-                      <span className={row.status === "Up to date" ? "text-[var(--color-success)]" : "text-[var(--color-warning)]"}><StatusDot status={row.status} /> <span className="ml-1">{row.status}</span></span>
-                      <span className="flex justify-end gap-1">
-                        <Button variant="secondary" size="sm" disabled={isSubmoduleMutating} onClick={(event) => { event.stopPropagation(); handleSubmoduleInitUpdate(row.path, !row.isInitialized); }}>{row.isInitialized ? "Update" : "Init"}</Button>
-                        <Button variant="secondary" size="sm" disabled={openRepository.isPending} onClick={(event) => { event.stopPropagation(); void handleOpenSubmodule(row.path); }}>Open</Button>
+                    <div key={row.key} role="group" aria-label={`Submodule ${row.path}${selectedSubmodule?.key === row.key ? ", selected" : ""}`} tabIndex={0} data-selected={selectedSubmodule?.key === row.key} className={`topology-row grid ${SUBMODULE_GRID}`} onClick={() => setSelectedSubmodulePath(row.path)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setSelectedSubmodulePath(row.path); } }}>
+                      <span className="min-w-0"><span className="topology-row-title"><HardDrive /><strong title={row.path}>{row.path}</strong></span><span className="topology-row-path" title={row.url}>{row.url}</span><span className="topology-row-ref" title={`Checkout: ${row.checkoutRef}`}><GitBranch />{row.checkoutRef} <span title="Ahead / behind checkout upstream"><ArrowUp />{row.ahead} <ArrowDown />{row.behind}</span></span></span>
+                      <code title={row.pinnedCommit}>{shortHash(row.pinnedCommit)}</code>
+                      <code title={row.currentCommit}>{shortHash(row.currentCommit)}</code>
+                      <span className="topology-state"><span><StatusDot status={row.status} /> {row.status}</span>{row.hasChanges ? <small>Local changes</small> : null}
+                        <span className="topology-row-actions">
+                          <Button variant="secondary" size="sm" disabled={isSubmoduleMutating} onClick={(event) => { event.stopPropagation(); handleSubmoduleInitUpdate(row.path); }}>{row.isInitialized ? "Update" : "Init"}</Button>
+                          <Button variant="secondary" size="sm" disabled={openRepository.isPending || openSubmodule.isPending} onClick={(event) => { event.stopPropagation(); handleOpenSubmodule(row.path); }}>Open</Button>
+                        </span>
                       </span>
                     </div>
                   ))
                 ) : (
-                  <EmptyState title={activeRepoPath ? "No submodules returned by the repository." : "Open a repository to load submodules."} />
+                  <EmptyState title={submoduleFilter.trim() && allSubmoduleRows.length ? "No submodules match your filter." : activeRepoPath ? "No submodules returned by the repository." : "Open a repository to load submodules."} />
                 )}
               </div>
               {foreachStatusQuery.data && foreachStatusQuery.data.length > 0 ? (
-                <details className="border-t border-[var(--color-border)] p-3">
-                  <summary className="cursor-pointer text-xs uppercase tracking-wide text-[var(--color-text-muted)]">Recursive foreach status detail · {foreachStatusQuery.data.length} entries</summary>
-                  <div className="mt-3 max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] p-2 text-xs">
+                <details className="topology-foreach" open>
+                  <summary>Recursive foreach status · {foreachStatusQuery.data.length} entries</summary>
+                  <div className="topology-foreach-list">
+                    <div className="topology-foreach-row topology-foreach-heading"><span>Path</span><span>Branch / HEAD</span><span>Changes</span><span>A / B</span></div>
                     {foreachStatusQuery.data.map((status) => (
-                      <div key={status.path} className="grid grid-cols-[1.4fr_0.9fr_0.7fr_0.7fr] gap-2 border-b border-[var(--color-border-muted)] py-1 last:border-b-0">
-                        <span className="truncate">{status.path}</span>
-                        <span className="truncate">{status.detached ? `detached ${shortHash(status.head)}` : status.branch ?? "—"}</span>
-                        <span>{status.modifiedFiles + status.stagedFiles} changes</span>
-                        <span>{status.ahead}/{status.behind} A/B</span>
+                      <div key={status.path} className="topology-foreach-row">
+                        <span className="truncate" title={status.path}>{status.path}</span>
+                        <span className="truncate" title={status.head ?? undefined}>{status.detached ? `detached ${shortHash(status.head)}` : status.branch ?? "—"}</span>
+                        <span>{status.modifiedFiles} modified · {status.stagedFiles} staged</span>
+                        <span>{status.ahead} / {status.behind}</span>
                       </div>
                     ))}
                   </div>
                 </details>
               ) : null}
+              <p className="topology-footnote" role={actionError || mutationError ? "alert" : undefined}>{actionError ?? (mutationError ? formatAppError(mutationError) : "Updates and parent gitlink staging are separate actions. No automatic update is performed.")}</p>
             </section>
           )}
         </main>
 
-        <aside className="min-h-0 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4 shadow-[var(--shadow-panel)]">
+        <aside className="topology-inspector" inert={dialogOpen}>
           {activeWorkspaceSection === "worktrees" ? (
             <>
               <h3 className="text-sm font-semibold text-[var(--color-text-secondary)]">Selected Worktree</h3>
               {selectedWorktree ? (
                 <>
-                  <div className="mt-4 flex items-center gap-2 text-lg font-semibold"><FolderGit2 className="h-5 w-5" /> {selectedWorktree.name}</div>
-                  <div className="mt-3 space-y-2 text-sm text-[var(--color-text-secondary)]">
-                    <p className="break-all">{selectedWorktree.path}</p>
-                    <p><GitBranch className="mr-2 inline h-4 w-4" />{selectedWorktree.branch}</p>
-                    <p className="flex justify-between">HEAD <span className="font-mono">{selectedWorktree.head}</span></p>
+                  <div className="topology-inspector-title"><FolderGit2 /> {selectedWorktree.name}{selectedWorktree.isCurrent ? <small>Current</small> : null}</div>
+                  <p className="topology-inspector-path">{selectedWorktree.path}</p>
+                  <div className="topology-meta">
+                    <p>Branch <span>{selectedWorktree.branch}</span></p>
+                    <p className="flex justify-between">HEAD <span className="font-mono" title={selectedWorktree.head}>{shortHash(selectedWorktree.head)}</span></p>
                     <p className="flex justify-between">Status <span className={selectedWorktree.status === "Clean" ? "text-[var(--color-success)]" : "text-[var(--color-warning)]"}>{selectedWorktree.prunable ? "Prunable" : selectedWorktree.status}</span></p>
                     <p className="flex justify-between">Changes <span>{selectedWorktree.modifiedFiles} modified · {selectedWorktree.stagedFiles} staged</span></p>
                     <p className="flex justify-between">Ahead / Behind <span>{selectedWorktree.aheadBehind}</span></p>
                     <p className="flex justify-between">Detached <span>{selectedWorktree.isDetached ? "Yes" : "No"}</span></p>
                     <p className="flex justify-between">Locked <span>{selectedWorktree.isLocked ? selectedWorktree.lockReason || "Yes" : "No"}</span></p>
                   </div>
+                  <h4 className="topology-subheading">Location and lock</h4>
                   {selectedWorktree.isDetached ? <p className="mt-4 rounded-md border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3 text-xs text-[var(--color-warning)]">Detached worktree: avoid commits here unless you intentionally want detached HEAD work.</p> : null}
-                  <div className="mt-5 grid grid-cols-2 gap-2">
-                    <Button variant="secondary" className="w-full" disabled={openRepository.isPending} onClick={() => handleOpenWorktree(selectedWorktree.path)}><TerminalSquare className="h-4 w-4" /> Open</Button>
-                    <Button variant="secondary" className="w-full" disabled={isWorktreeMutating} onClick={() => handleMoveWorktree(selectedWorktree)}>Move</Button>
-                    <Button variant="secondary" className="w-full" disabled={isWorktreeMutating} onClick={() => selectedWorktree.isLocked ? handleUnlockWorktree(selectedWorktree) : handleLockWorktree(selectedWorktree)}>{selectedWorktree.isLocked ? "Unlock" : "Lock"}</Button>
-                    <Button variant="secondary" className="w-full" disabled={isWorktreeMutating} onClick={() => handleRepairWorktree(selectedWorktree)}>Repair</Button>
+                  <div className="topology-maintenance" key={selectedWorktree.path}>
+                    <Button variant="secondary" disabled={openRepository.isPending} onClick={() => handleOpenWorktree(selectedWorktree.path)}><TerminalSquare className="h-4 w-4" /> Open</Button>
+                    <form onSubmit={(event) => {
+                      event.preventDefault();
+                      const destination = new FormData(event.currentTarget).get("destination");
+                      if (!isWorktreeMutating && typeof destination === "string") void handleMoveWorktree(selectedWorktree, destination);
+                    }}>
+                      <label>New worktree path<input name="destination" placeholder={selectedWorktree.path} required /></label>
+                      <Button type="submit" variant="secondary" disabled={isWorktreeMutating}>Review move…</Button>
+                    </form>
+                    {selectedWorktree.isLocked ? (
+                      <Button variant="secondary" disabled={isWorktreeMutating} onClick={() => void handleUnlockWorktree(selectedWorktree)}>Unlock</Button>
+                    ) : (
+                      <form onSubmit={(event) => {
+                        event.preventDefault();
+                        const reason = new FormData(event.currentTarget).get("reason");
+                        if (!isWorktreeMutating && typeof reason === "string") handleLockWorktree(selectedWorktree, reason);
+                      }}>
+                        <label>Lock reason (optional)<input name="reason" /></label>
+                        <Button type="submit" variant="secondary" disabled={isWorktreeMutating}>Lock worktree</Button>
+                      </form>
+                    )}
+                  </div>
+                  <h4 className="topology-subheading">Repair and prune previews</h4>
+                  <p className="topology-footnote">Repair checks linked-worktree administrative paths. Prune removes stale metadata, not live directories.</p>
+                  <div className="topology-actions">
                     <Button variant="secondary" className="w-full" disabled={repairWorktreeDryRun.isPending} onClick={() => handlePreviewRepair(selectedWorktree)}>Preview repair</Button>
+                    <Button variant="secondary" className="w-full" disabled={isWorktreeMutating || repairWorktreeDryRun.isPending} onClick={() => handleRepairWorktree(selectedWorktree)}>Repair…</Button>
+                  </div>
+                  <h4 className="topology-subheading">Remove working directory</h4>
+                  <div className="topology-actions">
                     <Button variant="secondary" className="w-full" disabled={selectedWorktree.isCurrent || removeWorktreeDryRun.isPending || removeWorktree.isPending} onClick={() => void handleRemoveWorktree(selectedWorktree, false)}>Remove</Button>
                     <Button variant="danger" className="w-full" disabled={selectedWorktree.isCurrent || removeWorktreeDryRun.isPending || removeWorktree.isPending} onClick={() => void handleRemoveWorktree(selectedWorktree, true)}>Force remove</Button>
                   </div>
@@ -779,27 +801,33 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
               <h3 className="text-sm font-semibold text-[var(--color-text-secondary)]">Selected Submodule</h3>
               {selectedSubmodule ? (
                 <>
-                  <div className="mt-4 flex items-center gap-2 text-lg font-semibold"><HardDrive className="h-5 w-5" /> {selectedSubmodule.name}</div>
-                  <p className="mt-2 break-all text-sm text-[var(--color-text-secondary)]">{selectedSubmodule.url}</p>
-                  <div className="mt-4 space-y-2 text-sm">
-                    <p className="flex justify-between">Pinned <span className="font-mono">{selectedSubmodule.pinnedCommit}{selectedSubmodule.pinnedVersion ? ` (${selectedSubmodule.pinnedVersion})` : ""}</span></p>
-                    <p className="flex justify-between">Current <span className="font-mono">{selectedSubmodule.currentCommit}</span></p>
-                    <p className="flex justify-between">Branch <span>{selectedSubmodule.branch}</span></p>
+                  <div className="topology-inspector-title"><HardDrive /> {selectedSubmodule.name}</div>
+                  <p className="mt-2 break-all font-mono text-xs">{selectedSubmodule.path}</p>
+                  <p className="mt-2 break-all text-xs text-[var(--color-text-secondary)]">{selectedSubmodule.url}</p>
+                  <div className="topology-meta">
+                    <p className="flex justify-between">Pinned <span className="font-mono" title={selectedSubmodule.pinnedCommit}>{shortHash(selectedSubmodule.pinnedCommit)}</span></p>
+                    <p className="flex justify-between">Current <span className="font-mono" title={selectedSubmodule.currentCommit}>{shortHash(selectedSubmodule.currentCommit)}</span></p>
+                    <p>Tracking branch <span>{selectedSubmodule.branch === "—" ? "Remote default" : selectedSubmodule.branch}</span></p>
+                    <p>Checkout ref <span>{selectedSubmodule.checkoutRef}</span></p>
                     <p className="flex justify-between">Status <span>{selectedSubmodule.status}</span></p>
                     <p className="flex justify-between">Ahead / Behind <span>{selectedSubmodule.ahead}/{selectedSubmodule.behind}</span></p>
                     <p className="flex justify-between">Nested recursive <span>{selectedSubmodule.recursive}</span></p>
+                    <p className="flex justify-between">Initialized <span>{selectedSubmodule.isInitialized ? "Yes" : "No"}</span></p>
+                    <p>Module changes <span>{selectedSubmodule.foreachStatus ? `${selectedSubmodule.foreachStatus.modifiedFiles} modified · ${selectedSubmodule.foreachStatus.stagedFiles} staged` : selectedSubmodule.hasChanges ? "Local changes reported" : "—"}</span></p>
+                    {selectedSubmodule.hasChanges ? <p>Parent status <span>Module changes or changed gitlink</span></p> : null}
                   </div>
-                  {selectedSubmodule.behind > 0 ? <p className="mt-4 rounded-md border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3 text-xs text-[var(--color-warning)]"><AlertCircle className="mr-2 inline h-4 w-4" /> {selectedSubmodule.name} is {selectedSubmodule.behind} commits behind its tracked branch.</p> : null}
-                  <div className="mt-5 grid grid-cols-2 gap-2">
+                  {selectedSubmodule.behind > 0 ? <p className="mt-4 rounded-md border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3 text-xs text-[var(--color-warning)]"><AlertCircle className="mr-2 inline h-4 w-4" /> {selectedSubmodule.name} is {selectedSubmodule.behind} commits behind its checkout upstream.</p> : null}
+                  <div className="topology-actions">
                     <Button variant="secondary" className="w-full" disabled={openRepository.isPending} onClick={() => handleOpenSubmodule(selectedSubmodule.path)}><GitCommitHorizontal className="h-4 w-4" /> Open</Button>
                     <Button variant="secondary" className="w-full" disabled={isSubmoduleMutating} onClick={() => handleSetSubmoduleBranch(selectedSubmodule)}>Track branch</Button>
-                    <Button variant="secondary" className="w-full" disabled={isSubmoduleMutating} onClick={() => handleSubmoduleInitUpdate(selectedSubmodule.path, !selectedSubmodule.isInitialized)}>Init/update</Button>
+                    <Button variant="secondary" className="w-full" disabled={isSubmoduleMutating} onClick={() => handleSubmoduleInitUpdate(selectedSubmodule.path)}>Init/update</Button>
                     <Button variant="secondary" className="w-full" disabled={isSubmoduleMutating} onClick={() => handlePinnedSubmoduleUpdate(selectedSubmodule)}>Pinned update</Button>
-                    <Button variant="secondary" className="w-full" disabled={isSubmoduleMutating || selectedSubmodule.behind <= 0} onClick={() => handleBumpSubmodule(selectedSubmodule)}>Bump parent</Button>
+                    <Button variant="secondary" className="w-full" disabled={isSubmoduleMutating || !selectedSubmodule.isInitialized || selectedSubmodule.currentCommit === "—"} onClick={() => handleBumpSubmodule(selectedSubmodule)}>Bump parent</Button>
                   </div>
                   <div className="mt-5 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] p-3 text-xs text-[var(--color-text-secondary)]">
-                    <div className="font-semibold text-[var(--color-text-primary)]">Recursive workflow</div>
-                    <p className="mt-2">Use the toolbar for repository-wide recursive update, URL sync, and foreach refresh. Row actions stay limited to open and update.</p>
+                    <div className="font-semibold text-[var(--color-text-primary)]">Update and record separately</div>
+                    <p className="mt-2">Pinned update restores the recorded gitlink. Init/update lets you choose the pinned commit or tracked remote tip, including nested modules. Bump parent stages the current checkout only; review and commit it in Changes.</p>
+                    <p className="mt-2">A failed recursive update can leave some modules updated. Inspect foreach status and the command log before retrying. No automatic update or parent commit is performed.</p>
                   </div>
                 </>
               ) : <p className="mt-4 text-sm text-[var(--color-text-muted)]">No submodule selected.</p>}
@@ -808,21 +836,21 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
         </aside>
       </div>
       {isCreateWorktreeOpen ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-6 backdrop-blur-sm">
+        <div className="topology-overlay">
           <form
             onSubmit={handleCreateWorktree}
-            className="w-full max-w-xl rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="topology-create-title"
+            onKeyDown={handleDialogKeyDown}
+            className="topology-dialog"
           >
-            <div className="border-b border-[var(--color-border-muted)] px-6 py-5">
-              <p className="text-xs uppercase tracking-wide text-[var(--color-accent)]">
-                Git worktree add
-              </p>
-              <h2 className="mt-1 text-xl font-semibold">Create worktree</h2>
-              <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-                Add another working directory for an existing branch, commit, or a new branch.
-              </p>
-            </div>
-            <div className="grid gap-4 px-6 py-5">
+            <header className="topology-dialog-head">
+              <p>Worktrees / Create worktree</p>
+              <h2 id="topology-create-title">Create worktree</h2>
+              <p>Create another working directory from an existing branch or commit, or create a new branch.</p>
+            </header>
+            <div className="topology-dialog-body">
               <label className="grid gap-2 text-sm">
                 <span className="font-medium">Worktree path</span>
                 <input
@@ -835,11 +863,10 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                     }))
                   }
                   placeholder="../feature-worktree"
-                  className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)]"
                 />
               </label>
               <label className="grid gap-2 text-sm">
-                <span className="font-medium">Branch or commit</span>
+                <span className="font-medium">Branch or commit (optional)</span>
                 <input
                   value={createWorktreeForm.branch}
                   onChange={(event) =>
@@ -849,10 +876,9 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                     }))
                   }
                   placeholder="feature/my-work (optional)"
-                  className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)]"
                 />
               </label>
-              <label className="inline-flex items-center gap-2 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] p-3 text-sm text-[var(--color-text-secondary)]">
+              <label className="topology-choice">
                 <input
                   type="checkbox"
                   checked={createWorktreeForm.createBranch}
@@ -866,30 +892,22 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                 />
                 Create branch if it does not exist
               </label>
-              <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] p-3 text-xs text-[var(--color-text-secondary)]">
-                <div className="font-semibold text-[var(--color-text-primary)]">
-                  Command preview
-                </div>
-                <code className="mt-2 block break-all">
+              <div className="topology-preview">
+                <strong>Command preview</strong>
+                <code className="mt-1 block">
                   git worktree add{" "}
-                  {createWorktreeForm.createBranch &&
-                  createWorktreeForm.branch.trim()
-                    ? `-b ${createWorktreeForm.branch.trim()} `
-                    : ""}
-                  {createWorktreeForm.path.trim() || "<path>"}
-                  {!createWorktreeForm.createBranch &&
-                  createWorktreeForm.branch.trim()
-                    ? ` ${createWorktreeForm.branch.trim()}`
-                    : ""}
+                  {createWorktreeForm.createBranch && createWorktreeForm.branch.trim() ? `-b ${previewArgument(createWorktreeForm.branch, "<branch>")} ` : ""}
+                  {previewArgument(createWorktreeForm.path, "<path>")}
+                  {!createWorktreeForm.createBranch && createWorktreeForm.branch.trim() ? ` ${previewArgument(createWorktreeForm.branch, "<ref>")}` : ""}
                 </code>
               </div>
-              {actionError ? (
-                <div className="rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger)]">
-                  {actionError}
+              {actionError || createWorktree.error ? (
+                <div role="alert" className="rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger)]">
+                  {actionError ?? formatAppError(createWorktree.error)}
                 </div>
               ) : null}
             </div>
-            <div className="flex items-center justify-between border-t border-[var(--color-border-muted)] px-6 py-4">
+            <footer className="topology-dialog-footer">
               <p className="text-xs text-[var(--color-text-muted)]">
                 Path is required. Branch or commit is optional.
               </p>
@@ -912,26 +930,26 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                   {createWorktree.isPending ? "Creating…" : "Create worktree"}
                 </Button>
               </div>
-            </div>
+            </footer>
           </form>
         </div>
       ) : null}
       {isAddSubmoduleOpen ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-6 backdrop-blur-sm">
+        <div className="topology-overlay">
           <form
             onSubmit={handleAddSubmodule}
-            className="w-full max-w-2xl rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="topology-add-title"
+            onKeyDown={handleDialogKeyDown}
+            className="topology-dialog"
           >
-            <div className="border-b border-[var(--color-border-muted)] px-6 py-5">
-              <p className="text-xs uppercase tracking-wide text-[var(--color-accent)]">
-                Git submodule add
-              </p>
-              <h2 className="mt-1 text-xl font-semibold">Add submodule</h2>
-              <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-                Link another repository into this workspace and commit the generated .gitmodules entry.
-              </p>
-            </div>
-            <div className="grid gap-4 px-6 py-5">
+            <header className="topology-dialog-head">
+              <p>Submodules / Add submodule</p>
+              <h2 id="topology-add-title">Add submodule</h2>
+              <p>Link a repository into this workspace. Review and commit the generated .gitmodules entry and gitlink in the parent afterward.</p>
+            </header>
+            <div className="topology-dialog-body">
               <label className="grid gap-2 text-sm">
                 <span className="font-medium">Repository URL</span>
                 <input
@@ -944,10 +962,9 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                     }))
                   }
                   placeholder="https://github.com/org/repo.git"
-                  className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)]"
                 />
               </label>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="topology-form-pair">
                 <label className="grid gap-2 text-sm">
                   <span className="font-medium">Relative path</span>
                   <input
@@ -959,11 +976,10 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                       }))
                     }
                     placeholder="libs/ui-kit"
-                    className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)]"
                   />
                 </label>
                 <label className="grid gap-2 text-sm">
-                  <span className="font-medium">Branch to track</span>
+                  <span className="font-medium">Branch to track (optional)</span>
                   <input
                     value={addSubmoduleForm.branch}
                     onChange={(event) =>
@@ -973,12 +989,11 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                       }))
                     }
                     placeholder="main (optional)"
-                    className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)]"
                   />
                 </label>
               </div>
               <label className="grid gap-2 text-sm">
-                <span className="font-medium">Display name</span>
+                <span className="font-medium">Display name (optional)</span>
                 <input
                   value={addSubmoduleForm.name}
                   onChange={(event) =>
@@ -988,32 +1003,25 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                     }))
                   }
                   placeholder="ui-kit (optional)"
-                  className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-primary)] px-3 py-2 text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)]"
                 />
               </label>
-              <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] p-3 text-xs text-[var(--color-text-secondary)]">
-                <div className="font-semibold text-[var(--color-text-primary)]">
-                  Command preview
-                </div>
-                <code className="mt-2 block break-all">
+              <div className="topology-preview">
+                <strong>Command preview</strong>
+                <code className="mt-1 block">
                   git submodule add
-                  {addSubmoduleForm.branch.trim()
-                    ? ` --branch ${addSubmoduleForm.branch.trim()}`
-                    : ""}
-                  {addSubmoduleForm.name.trim()
-                    ? ` --name ${addSubmoduleForm.name.trim()}`
-                    : ""}{" "}
-                  -- {addSubmoduleForm.url.trim() || "<repository-url>"}{" "}
-                  {addSubmoduleForm.path.trim() || "<relative-path>"}
+                  {addSubmoduleForm.branch.trim() ? ` --branch ${previewArgument(addSubmoduleForm.branch, "<branch>")}` : ""}
+                  {addSubmoduleForm.name.trim() ? ` --name ${previewArgument(addSubmoduleForm.name, "<name>")}` : ""}{" "}
+                  -- {previewArgument(addSubmoduleForm.url, "<repository-url>")}{" "}
+                  {previewArgument(addSubmoduleForm.path, "<relative-path>")}
                 </code>
               </div>
-              {actionError ? (
-                <div className="rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger)]">
-                  {actionError}
+              {actionError || addSubmodule.error ? (
+                <div role="alert" className="rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger)]">
+                  {actionError ?? formatAppError(addSubmodule.error)}
                 </div>
               ) : null}
             </div>
-            <div className="flex items-center justify-between border-t border-[var(--color-border-muted)] px-6 py-4">
+            <footer className="topology-dialog-footer">
               <p className="text-xs text-[var(--color-text-muted)]">
                 URL and path are required. Branch and display name are optional.
               </p>
@@ -1038,7 +1046,77 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                   {addSubmodule.isPending ? "Adding…" : "Add submodule"}
                 </Button>
               </div>
+            </footer>
+          </form>
+        </div>
+      ) : null}
+      {forceRemoval ? (
+        <div className="topology-overlay">
+          <form className="topology-dialog" role="dialog" aria-modal="true" aria-labelledby="topology-remove-title" onKeyDown={handleDialogKeyDown} onSubmit={(event) => {
+            event.preventDefault();
+            if (forceRemoval.repoPath !== activeRepoPath || isWorktreeMutating || typedRemovalPath !== forceRemoval.row.path) return;
+            setForceRemoval(null);
+            removeWorktree.mutate({ path: forceRemoval.row.path, force: true });
+          }}>
+            <header className="topology-dialog-head">
+              <p>Worktrees / Review force removal</p>
+              <h2 id="topology-remove-title">Force remove {forceRemoval.row.name}?</h2>
+              <p className="topology-danger">This deletes the selected working directory, including local changes. The current worktree cannot be removed.</p>
+            </header>
+            <div className="topology-dialog-body">
+              <div className="topology-inspector-path">{forceRemoval.row.path}</div>
+              <pre className="topology-preview">{forceRemoval.detail}</pre>
+              <label>Type the exact worktree path<input autoFocus value={typedRemovalPath} onChange={(event) => setTypedRemovalPath(event.target.value)} /></label>
             </div>
+            <footer className="topology-dialog-footer">
+              <Button type="button" variant="secondary" onClick={() => setForceRemoval(null)}>Cancel</Button>
+              <Button type="submit" variant="danger" disabled={forceRemoval.repoPath !== activeRepoPath || isWorktreeMutating || typedRemovalPath !== forceRemoval.row.path}>Force remove worktree</Button>
+            </footer>
+          </form>
+        </div>
+      ) : null}
+      {updateReview ? (
+        <div className="topology-overlay">
+          <form className="topology-dialog" role="dialog" aria-modal="true" aria-labelledby="topology-update-title" onSubmit={submitSubmoduleUpdate} onKeyDown={handleDialogKeyDown}>
+            <header className="topology-dialog-head">
+              <p>Submodules / {updateReview.path ?? "All submodules"}</p>
+              <h2 id="topology-update-title">Choose the update target</h2>
+            </header>
+            <div className="topology-dialog-body">
+              <fieldset>
+                <legend className="sr-only">Update target</legend>
+                <label className="topology-choice">
+                  <input autoFocus type="radio" name="topology-update-target" checked={!updateReview.remote} onChange={() => setUpdateReview({ ...updateReview, remote: false })} />
+                  <span><strong>Pinned commit</strong><small>Restore the commit recorded in the parent index. A staged gitlink takes precedence over the gitlink in HEAD.</small></span>
+                </label>
+                <label className="topology-choice">
+                  <input type="radio" name="topology-update-target" checked={updateReview.remote} onChange={() => setUpdateReview({ ...updateReview, remote: true })} />
+                  <span><strong>Tracked remote branch</strong><small>Fetch and update to the configured remote branch tip.</small></span>
+                </label>
+              </fieldset>
+              <label className="topology-choice">
+                <input type="checkbox" checked={updateReview.recursive} onChange={(event) => setUpdateReview({ ...updateReview, recursive: event.target.checked })} />
+                Include nested submodules
+              </label>
+              <section className="topology-preview">
+                <strong>Record the change separately</strong>
+                {updateRow ? (
+                  <div className="topology-meta">
+                    <p>Parent gitlink <code title={updateRow.pinnedCommit}>{shortHash(updateRow.pinnedCommit)}</code></p>
+                    <p>Current checkout <code title={updateRow.currentCommit}>{shortHash(updateRow.currentCommit)}</code></p>
+                    <p>Tracking branch <span>{updateRow.branch === "—" ? "Remote default" : updateRow.branch}</span></p>
+                    <p>Upstream ahead / behind <span>{updateRow.ahead} / {updateRow.behind}</span></p>
+                    {updateRow.hasChanges ? <p className="topology-danger">The module or its parent gitlink has local changes.</p> : null}
+                  </div>
+                ) : null}
+                <p>Use Bump parent after updating to stage the new gitlink. Review and commit it in Changes. Nested module changes need their own commits first.</p>
+              </section>
+              <p className="topology-footnote">An update can stop after changing some modules. Inspect foreach status and the command log before retrying.</p>
+            </div>
+            <footer className="topology-dialog-footer">
+              <Button type="button" variant="secondary" onClick={() => setUpdateReview(null)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={updateReview.repoPath !== activeRepoPath || isSubmoduleMutating}>{updateReview.remote ? "Update to tracked tip" : "Update to pinned commit"}</Button>
+            </footer>
           </form>
         </div>
       ) : null}

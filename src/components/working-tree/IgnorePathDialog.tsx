@@ -58,7 +58,8 @@ export function IgnorePathDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="ignore-path-title"
-        className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-xl overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-5 shadow-[var(--shadow-elevated)]"
+        data-scenario="ignore-path"
+        className="giteye-surface-elevated max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-3xl overflow-y-auto rounded-[var(--radius-panel)] p-[var(--space-5)]"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -67,10 +68,10 @@ export function IgnorePathDialog({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="ignore-path-title" className="text-base font-semibold text-[var(--color-text-primary)]">
-              Ignore {target.kind === "directory" ? "folder" : "file"}
+              Ignore path
             </h2>
             <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-              Add an ignore rule, with an optional action for tracked files.
+              Choose a pattern, sharing scope, and tracked-file effect.
             </p>
             <code className="mt-1 block break-all font-mono text-xs text-[var(--color-text-secondary)]">
               {target.path}
@@ -93,7 +94,8 @@ export function IgnorePathDialog({
           </div>
         )}
 
-        <fieldset className="mt-4">
+        <div className="mt-[var(--space-4)] grid gap-[var(--space-5)] min-[640px]:grid-cols-2">
+        <fieldset className="min-w-0 min-[640px]:row-span-2 min-[640px]:border-r min-[640px]:border-[var(--color-border-muted)] min-[640px]:pr-[var(--space-5)]" disabled={isPending}>
           <legend className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
             Pattern
           </legend>
@@ -140,11 +142,11 @@ export function IgnorePathDialog({
           )}
         </fieldset>
 
-        <fieldset className="mt-4">
+        <fieldset className="min-w-0" disabled={isPending}>
           <legend className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
             Where to save
           </legend>
-          <div className="mt-2 grid gap-1.5 min-[480px]:grid-cols-2">
+          <div className="mt-2 grid gap-1.5">
             <OptionRow
               name="ignore-scope"
               checked={scope === "repository"}
@@ -164,7 +166,7 @@ export function IgnorePathDialog({
           </div>
         </fieldset>
 
-        <fieldset className="mt-4" disabled={isPending}>
+        <fieldset className="min-w-0" disabled={isPending}>
           <legend className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
             Tracked files
           </legend>
@@ -192,6 +194,7 @@ export function IgnorePathDialog({
             />
           </div>
         </fieldset>
+        </div>
 
         {affectTracked && (
           <div className="mt-4 flex items-start gap-2 rounded-lg border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] px-3 py-2.5 text-xs text-[var(--color-warning)]">
@@ -225,7 +228,7 @@ export function IgnorePathDialog({
           </div>
         )}
 
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <div className="mt-[var(--space-5)] flex flex-wrap justify-end gap-2 border-t border-[var(--color-border-muted)] pt-[var(--space-4)]">
           <Button
             type="button"
             variant="ghost"
@@ -274,7 +277,7 @@ function OptionRow({
   return (
     <div
       className={cn(
-        "rounded-lg border px-3 py-2 transition-colors",
+        "rounded-[var(--radius-control)] border px-3 py-[var(--space-table-cell)] transition-colors",
         checked
           ? "border-[var(--color-border-accent)] bg-[var(--color-bg-selected-muted)] text-[var(--color-text-primary)]"
           : "border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] hover:bg-[var(--color-bg-hover)]",

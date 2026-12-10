@@ -13,7 +13,7 @@ pub fn list_branches(repo_path: &Path) -> Result<Vec<Branch>, AppError> {
         &[
             "branch",
             "--all",
-            "--format=%(refname)|%(refname:short)|%(upstream:short)|%(upstream:track)|%(HEAD)|%(committerdate:iso-strict)|%(authorname)|%(contents:subject)",
+            "--format=%(refname)%00%(refname:short)%00%(upstream:short)%00%(upstream:track)%00%(HEAD)%00%(committerdate:iso-strict)%00%(authorname)%00%(symref)%00%(contents:subject)",
         ],
     )?;
 
@@ -23,16 +23,25 @@ pub fn list_branches(repo_path: &Path) -> Result<Vec<Branch>, AppError> {
         .lines()
         .filter(|l| !l.is_empty())
         .filter_map(|line| {
-            let parts: Vec<&str> = line.splitn(8, '|').collect();
+            let parts: Vec<&str> = line.splitn(9, '\0').collect();
             if parts.len() < 2 {
                 return None;
             }
 
             let ref_name = parts[0];
-            let short_ref = parts[1];
-            let is_remote = ref_name.starts_with("refs/remotes/");
-            if is_remote && short_ref.ends_with("/HEAD") {
-                return None;
+            let mut short_ref = parts[1];
+            let remote_ref = ref_name.strip_prefix("refs/remotes/");
+            let is_remote = remote_ref.is_some();
+            if let Some(remote_ref) = remote_ref {
+                if let Some(without_head) = remote_ref.strip_suffix("/HEAD") {
+                    if parts.get(7).is_some_and(|target| !target.is_empty()) {
+                        return None;
+                    }
+                    // Git's abbreviation can drop /HEAD even from a real branch.
+                    if short_ref == without_head {
+                        short_ref = remote_ref;
+                    }
+                }
             }
 
             let is_current = parts.get(4).map_or(false, |h| *h == "*");
@@ -44,8 +53,12 @@ pub fn list_branches(repo_path: &Path) -> Result<Vec<Branch>, AppError> {
 
             let (ahead, behind) = parts
                 .get(3)
-                .filter(|t| !t.is_empty())
                 .map(|track| {
+                    // An empty tracking field with an upstream means the refs match.
+                    // `[gone]` supplies no counts and must not look like a match.
+                    if track.is_empty() && upstream.is_some() {
+                        return (Some(0), Some(0));
+                    }
                     let track = track.trim_matches(|c| c == '[' || c == ']');
                     let mut ahead_val = None;
                     let mut behind_val = None;
@@ -69,7 +82,7 @@ pub fn list_branches(repo_path: &Path) -> Result<Vec<Branch>, AppError> {
                 .filter(|a| !a.is_empty())
                 .map(|a| a.to_string());
             let last_commit_subject = parts
-                .get(7)
+                .get(8)
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_string());
 
@@ -803,6 +816,88 @@ mod tests {
             fs::read_to_string(path.join("README.md")).expect("read working copy"),
             fs::read_to_string(path.join("untracked.txt")).expect("read untracked file"),
         )
+    }
+
+    #[test]
+    fn lists_commit_details_and_distinguishes_in_sync_from_missing_upstream() {
+        let temp = TestDir::new("list-branch-details");
+        create_source_repo(&temp.path);
+        let repo = &temp.path;
+        git(repo, &["remote", "add", "origin", "."]);
+        git(repo, &["config", "user.name", "GitEye | Test"]);
+        git(
+            repo,
+            &[
+                "commit",
+                "--allow-empty",
+                "-m",
+                "Fix tracker | keep details",
+            ],
+        );
+        git(repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(
+            repo,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ],
+        );
+        git(
+            repo,
+            &["update-ref", "refs/remotes/origin/nested/HEAD", "HEAD"],
+        );
+        git(repo, &["branch", "--set-upstream-to=origin/main", "main"]);
+        // Loose refs are filenames; Windows cannot create one containing a pipe.
+        let untracked_name = if cfg!(windows) {
+            "untracked-branch"
+        } else {
+            "untracked|branch"
+        };
+        git(repo, &["branch", "--no-track", untracked_name]);
+
+        let branches = list_branches(repo).expect("list branches");
+        assert!(!branches
+            .iter()
+            .any(|branch| branch.name == "refs/remotes/origin/HEAD"));
+        for name in ["origin/main", "origin/nested/HEAD"] {
+            assert!(branches
+                .iter()
+                .any(|branch| branch.is_remote && branch.short_name == name));
+        }
+        let main = branches
+            .iter()
+            .find(|branch| branch.is_current)
+            .expect("main branch");
+        assert_eq!(main.upstream.as_deref(), Some("origin/main"));
+        assert_eq!((main.ahead, main.behind), (Some(0), Some(0)));
+        assert_eq!(main.last_commit_author.as_deref(), Some("GitEye | Test"));
+        assert_eq!(
+            main.last_commit_subject.as_deref(),
+            Some("Fix tracker | keep details")
+        );
+        let untracked = branches
+            .iter()
+            .find(|branch| branch.short_name == untracked_name)
+            .expect("untracked branch");
+        assert_eq!(
+            (
+                untracked.upstream.as_deref(),
+                untracked.ahead,
+                untracked.behind
+            ),
+            (None, None, None)
+        );
+
+        git(repo, &["update-ref", "-d", "refs/remotes/origin/main"]);
+
+        let branches = list_branches(repo).expect("list branches after removing upstream");
+        let main = branches
+            .iter()
+            .find(|branch| branch.is_current)
+            .expect("main branch");
+        assert_eq!(main.upstream.as_deref(), Some("origin/main"));
+        assert_eq!((main.ahead, main.behind), (None, None));
     }
 
     #[test]

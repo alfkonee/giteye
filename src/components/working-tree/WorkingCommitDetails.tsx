@@ -8,12 +8,7 @@ import { CommitBox } from "./CommitBox";
 import { Button } from "../ui";
 import { appDialog } from "../common/AppDialogProvider";
 
-/**
- * The detail-pane face of the uncommitted-changes row: the staged/unstaged
- * file lists on top (scrollable) and the commit form pinned at the bottom.
- * Replaces the old standalone Changes column so staging and committing happen
- * in one place with no view switch.
- */
+/** Working file lists and commit composer; diff panes belong to PanelLayout. */
 export function WorkingCommitDetails() {
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
   const queryClient = useQueryClient();
@@ -61,8 +56,8 @@ export function WorkingCommitDetails() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--color-bg-primary)]">
-      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-2.5 py-1">
-        <h2 className="text-[12px] font-semibold text-[var(--color-text-primary)]">Uncommitted changes</h2>
+      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-2.5 py-1">
+        <h2 className="text-[12px] font-semibold text-[var(--color-text-primary)]">Changes</h2>
         <span className="giteye-chip tabular-nums" data-tone={stagedCount > 0 ? "accent" : undefined}>
           {stagedCount} staged
         </span>

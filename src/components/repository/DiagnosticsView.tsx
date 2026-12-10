@@ -25,6 +25,7 @@ import type {
 } from "../../types/git";
 import { appDialog } from "../common/AppDialogProvider";
 import { Button, Select } from "../ui";
+import "./RepositoryInvestigation.css";
 
 function splitInput(value: string) {
   return value
@@ -40,6 +41,14 @@ function optionalInput(value: string) {
 
 export function DiagnosticsView() {
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
+  if (!activeRepoPath) {
+    return <section className="flex h-full items-center justify-center text-[var(--color-text-muted)]">Open a repository to run diagnostics.</section>;
+  }
+  return <RepositoryDiagnostics key={activeRepoPath} activeRepoPath={activeRepoPath} />;
+}
+
+function RepositoryDiagnostics({ activeRepoPath }: { activeRepoPath: string | null }) {
+  const [section, setSection] = useState<"bisect" | "health">("bisect");
   const queryClient = useQueryClient();
   const bisectQuery = useQuery(gitQueries.bisectState(activeRepoPath));
   const [badRevision, setBadRevision] = useState("HEAD");
@@ -83,17 +92,20 @@ export function DiagnosticsView() {
   const diagnosticsError = diagnosticsFailure ? formatAppError(diagnosticsFailure) : null;
 
   const startBisect = async () => {
+    if (!activeRepoPath || isBisectPending) return;
     const bad = badRevision.trim();
     const good = splitInput(goodRevisions);
     const paths = splitInput(pathspecs);
     if (!bad || good.length === 0) return;
     const warning = [
+      `Repository: ${activeRepoPath}`,
       `Start git bisect with bad revision "${bad}" and ${good.length} good revision${good.length === 1 ? "" : "s"}?`,
       paths.length > 0 ? `Path limit: ${paths.join(", ")}` : "No path limit.",
       "Bisect checks out commits and moves HEAD until you reset the bisect. Your working tree must be clean.",
       "Recovery: use Reset bisect below (git bisect reset) to return to the original branch/commit.",
     ].join("\n\n");
     if (!(await appDialog.confirm(warning, "Start git bisect?", "warning"))) return;
+    if (useAppStore.getState().activeRepoPath !== activeRepoPath) return;
     bisectStart.mutate({ badRevision: bad, goodRevisions: good, paths });
   };
 
@@ -107,12 +119,14 @@ export function DiagnosticsView() {
   };
 
   const resetBisect = async () => {
+    if (!activeRepoPath || isBisectPending) return;
     const revision = resetRevision.trim() || null;
     const target = revision || "the original branch";
     if (!(await appDialog.confirm(
-      `Reset git bisect and return to ${target}?`,
+      `Repository: ${activeRepoPath}\n\nReset git bisect and return to ${target}?`,
       "Reset git bisect?",
     ))) return;
+    if (useAppStore.getState().activeRepoPath !== activeRepoPath) return;
     bisectReset.mutate({ revision });
   };
 
@@ -126,13 +140,14 @@ export function DiagnosticsView() {
     const label = maintenanceMode === "gc" ? "git gc" : "git maintenance run";
     if (
       !(await appDialog.confirm(
-        `Run ${label}?\n\nThis can take a while and rewrites Git's internal object storage/pack files. Do not close the app while it is running.\n\nRecovery: rely on current refs/reflog promptly; unreachable objects may expire after cleanup.`,
+        `Repository: ${activeRepoPath}\n\nRun ${label}?\n\nThis can take a while and rewrites Git's internal object storage/pack files. Do not close the app while it is running.\n\nRecovery: rely on current refs/reflog promptly; unreachable objects may expire after cleanup.`,
         `Run ${label}?`,
         "danger",
       ))
     ) {
       return;
     }
+    if (useAppStore.getState().activeRepoPath !== activeRepoPath) return;
     maintenanceMutation.mutate({ mode: maintenanceMode });
   };
 
@@ -143,14 +158,19 @@ export function DiagnosticsView() {
   };
 
   return (
-    <section className="flex h-full min-h-0 flex-col bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]">
+    <section className="repository-investigation flex h-full min-h-0 flex-col bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]">
       <Header
         icon={<SearchCheck className="h-5 w-5" />}
         title="Diagnostics & Bisect"
         detail="Inspect repository health, run maintenance deliberately, verify signatures, and guide git bisect sessions."
       />
-      <main className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(360px,0.9fr)]">
+      <nav className="investigation-tabs" aria-label="Diagnostics tools">
+        <button type="button" aria-controls="diagnostics-bisect" aria-pressed={section === "bisect"} onClick={() => setSection("bisect")}>Guided bisect</button>
+        <button type="button" aria-controls="diagnostics-health" aria-pressed={section === "health"} onClick={() => setSection("health")}>Repository health</button>
+      </nav>
+      <main className="investigation-content min-h-0 flex-1 overflow-y-auto">
+        <p className="investigation-scope">Repository: <span>{activeRepoPath ?? "No repository open"}</span></p>
+        <div id="diagnostics-bisect" hidden={section !== "bisect"}>
           <BisectPanel
             state={latestBisectState}
             isLoading={bisectQuery.isLoading}
@@ -172,7 +192,9 @@ export function DiagnosticsView() {
             onSkip={() => markCurrent("skip")}
             onReset={resetBisect}
           />
-          <div className="grid gap-4">
+        </div>
+        <div id="diagnostics-health" hidden={section !== "health"}>
+          <div className="investigation-health-results">
             <DiagnosticsPanel
               fsckFull={fsckFull}
               fsckStrict={fsckStrict}
@@ -217,14 +239,14 @@ export function DiagnosticsView() {
 
 function Header({ icon, title, detail }: { icon: ReactNode; title: string; detail: string }) {
   return (
-    <header className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-5 py-4">
+    <header className="investigation-header">
       <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] text-[var(--color-accent)]">
+        <div className="investigation-icon">
           {icon}
         </div>
         <div className="min-w-0">
-          <h1 className="truncate text-lg font-semibold text-[var(--color-text-primary)]">{title}</h1>
-          <p className="truncate text-sm text-[var(--color-text-secondary)]">{detail}</p>
+          <h1 className="text-[14px] font-semibold text-[var(--color-text-primary)]">{title}</h1>
+          <p className="text-[12px] text-[var(--color-text-secondary)]">{detail}</p>
         </div>
       </div>
     </header>
@@ -282,7 +304,7 @@ function BisectPanel({
       aside={<StatusPill tone={isActive ? "warning" : "neutral"}>{isActive ? "Bisect active" : "No bisect"}</StatusPill>}
     >
       {error ? <ErrorBanner message={error} /> : null}
-      <div className="grid gap-3 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] p-3 text-sm">
+      <div className="investigation-state grid gap-3 rounded-md border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] text-[13px]">
         {isLoading ? (
           <p className="text-[var(--color-text-muted)]">Loading bisect state…</p>
         ) : (
@@ -290,7 +312,7 @@ function BisectPanel({
         )}
       </div>
 
-      <div className="mt-4 grid gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-4">
+      <div className="investigation-group">
         <div>
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">Start a bisect</h3>
           <p className="mt-1 text-xs text-[var(--color-text-muted)]">
@@ -301,21 +323,21 @@ function BisectPanel({
           <Field label="Known bad revision">
             <TextInput value={badRevision} onChange={onBadRevisionChange} placeholder="HEAD" disabled={isPending || isActive} />
           </Field>
-          <Field label="Known good revisions">
+          <Field label="Known good revisions · comma or newline separated">
             <TextArea value={goodRevisions} onChange={onGoodRevisionsChange} placeholder="v1.2.0, main~20" disabled={isPending || isActive} rows={2} />
           </Field>
         </div>
-        <Field label="Optional pathspecs">
-          <TextInput value={pathspecs} onChange={onPathspecsChange} placeholder="src/ tests/" disabled={isPending || isActive} />
+        <Field label="Optional pathspecs · comma or newline separated">
+          <TextInput value={pathspecs} onChange={onPathspecsChange} placeholder="src/, tests/" disabled={isPending || isActive} />
         </Field>
         <div>
-          <Button variant="primary" size="sm" disabled={isPending || isActive} onClick={onStart}>
+          <Button variant="primary" size="sm" disabled={isPending || isActive || !badRevision.trim() || splitInput(goodRevisions).length === 0} onClick={onStart}>
             <Play className="h-3.5 w-3.5" /> Start bisect
           </Button>
         </div>
       </div>
 
-      <div className="mt-4 grid gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-4">
+      <div className="investigation-group">
         <div>
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">Mark current revision</h3>
           <p className="mt-1 text-xs text-[var(--color-text-muted)]">
@@ -338,7 +360,7 @@ function BisectPanel({
         </div>
       </div>
 
-      <div className="mt-4 grid gap-3 rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-4">
+      <div className="investigation-group border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]">
         <div className="flex items-start gap-2">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-warning)]" />
           <div>
@@ -431,8 +453,8 @@ function DiagnosticsPanel({
       icon={<Wrench className="h-4 w-4" />}
       detail="Run read-only checks, explicit maintenance, and signature verification."
     >
-      <div className="grid gap-4">
-        <section className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-4">
+      <div className="investigation-health-grid">
+        <section className="investigation-health-check">
           <div className="mb-3 flex items-start gap-2">
             <SearchCheck className="mt-0.5 h-4 w-4 text-[var(--color-accent)]" />
             <div>
@@ -449,7 +471,7 @@ function DiagnosticsPanel({
           </Button>
         </section>
 
-        <section className="rounded-lg border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-4">
+        <section className="investigation-health-check border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)]">
           <div className="mb-3 flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 text-[var(--color-warning)]" />
             <div>
@@ -475,7 +497,7 @@ function DiagnosticsPanel({
           </Button>
         </section>
 
-        <section className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-4">
+        <section className="investigation-health-check">
           <div className="mb-3 flex items-start gap-2">
             <ShieldQuestion className="mt-0.5 h-4 w-4 text-[var(--color-accent)]" />
             <div>
@@ -484,7 +506,9 @@ function DiagnosticsPanel({
             </div>
           </div>
           <div className="mb-3">
-            <TextInput value={signatureTarget} onChange={onSignatureTargetChange} placeholder="HEAD, tag name, or commit hash" disabled={isSignaturePending} />
+            <Field label="Commit or tag">
+              <TextInput value={signatureTarget} onChange={onSignatureTargetChange} placeholder="HEAD, tag name, or commit hash" disabled={isSignaturePending} />
+            </Field>
           </div>
           <Button variant="primary" size="sm" disabled={isSignaturePending || !signatureTarget.trim()} onClick={onVerifySignature}>
             <ShieldCheck className="h-3.5 w-3.5" /> Verify signature
@@ -592,15 +616,15 @@ function OutputBlock({ label, value, tone = "default" }: { label: string; value:
 
 function Card({ title, detail, icon, aside, children }: { title: string; detail: string; icon: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return (
-    <article className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4 shadow-[var(--shadow-panel)]">
-      <div className="mb-4 flex items-start justify-between gap-3">
+    <article className="investigation-card">
+      <div className="investigation-card-heading flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] text-[var(--color-accent)]">
+          <div className="investigation-icon">
             {icon}
           </div>
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-[var(--color-text-primary)]">{title}</h2>
-            <p className="mt-1 text-sm text-[var(--color-text-muted)]">{detail}</p>
+            <h2 className="text-[13px] font-semibold text-[var(--color-text-primary)]">{title}</h2>
+            <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">{detail}</p>
           </div>
         </div>
         {aside}
@@ -626,7 +650,7 @@ function TextInput({ value, onChange, placeholder, disabled }: { value: string; 
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
       disabled={disabled}
-      className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-sm text-[var(--color-text-primary)] outline-none transition-colors placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-60"
+      className="investigation-input w-full disabled:cursor-not-allowed disabled:opacity-60"
     />
   );
 }
@@ -639,7 +663,7 @@ function TextArea({ value, onChange, placeholder, disabled, rows }: { value: str
       placeholder={placeholder}
       disabled={disabled}
       rows={rows}
-      className="w-full resize-y rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-sm text-[var(--color-text-primary)] outline-none transition-colors placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-60"
+      className="investigation-input investigation-textarea w-full resize-y disabled:cursor-not-allowed disabled:opacity-60"
     />
   );
 }

@@ -410,11 +410,12 @@ export function CommandPalette() {
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)]"
+        data-scenario="command-palette"
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--menu-line)] bg-[var(--menu-surface)] text-[var(--menu-text)] shadow-[var(--shadow-elevated)]"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center gap-3 border-b border-[var(--color-border-muted)] px-4 py-3">
-          <Command className="h-4 w-4 text-[var(--color-accent)]" />
+        <div className="m-2 flex shrink-0 items-center gap-2 rounded-lg border border-[var(--menu-line)] bg-[var(--menu-hover)] px-3 py-[var(--space-2)]">
+          <Command className="h-4 w-4 text-[var(--menu-muted)]" />
           <input
             ref={inputRef}
             value={query}
@@ -422,6 +423,7 @@ export function CommandPalette() {
             role="combobox"
             aria-expanded="true"
             aria-controls="command-palette-results"
+            aria-label="Search commands, repositories, and views"
             aria-activedescendant={activeOptionId}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
@@ -445,17 +447,17 @@ export function CommandPalette() {
               }
             }}
             placeholder="Search views, repositories, and commands…"
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-muted)]"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--menu-text)] outline-none placeholder:text-[var(--menu-muted)]"
           />
-          <kbd className="rounded border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-2 py-1 text-[10px] text-[var(--color-text-muted)]">Esc</kbd>
+          <kbd className="rounded border border-[var(--menu-line)] px-1.5 py-0.5 text-[10px] text-[var(--menu-muted)]">Esc</kbd>
         </div>
 
-        <div id="command-palette-results" role="listbox" aria-label="Command palette results" className="max-h-[min(560px,65vh)] overflow-y-auto p-2">
+        <div id="command-palette-results" role="listbox" aria-label="Command palette results" className="min-h-0 flex-1 overflow-y-auto p-[var(--space-2)]">
           {results.length === 0 ? (
             <div className="grid place-items-center gap-2 px-6 py-10 text-center">
-              <Search className="h-6 w-6 text-[var(--color-text-muted)]" />
-              <p className="text-sm font-medium text-[var(--color-text-primary)]">No command matched</p>
-              <p className="max-w-sm text-xs leading-5 text-[var(--color-text-muted)]">
+              <Search className="h-6 w-6 text-[var(--menu-muted)]" />
+              <p className="text-sm font-medium text-[var(--menu-text)]">No command matched</p>
+              <p className="max-w-sm text-xs leading-5 text-[var(--menu-muted)]">
                 Try a view name, repository name, Git action, or provider workflow.
               </p>
             </div>
@@ -469,9 +471,28 @@ export function CommandPalette() {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[var(--color-border-muted)] px-4 py-2 text-[11px] text-[var(--color-text-muted)]">
-          <span>{getShortcutBinding("command-palette").replace("Mod+", "Ctrl/⌘")} opens this palette anywhere in GitEye.</span>
-          <span>↑↓ select · Enter run</span>
+        <details data-scenario="learning-command-reference" className="shrink-0 border-t border-[var(--menu-line)] px-[var(--space-3)] py-[var(--space-2)] text-[11px] text-[var(--menu-muted)]">
+          <summary className="cursor-pointer rounded-sm font-medium text-[var(--menu-text)] focus-visible:outline-2 focus-visible:outline-[var(--menu-selected-line)]">Command reference</summary>
+          <div className="mt-2 max-h-[28vh] space-y-3 overflow-y-auto leading-5">
+            <p>Search by name or keyword. Results are grouped into repositories, views, and commands; the best 14 matches are shown. Add a word to narrow your search.</p>
+            <dl className="grid gap-2 sm:grid-cols-3">
+              <div><dt className="font-medium text-[var(--menu-text)]">Repositories</dt><dd>Switch an open session or reopen a favorite or recent repository.</dd></div>
+              <div><dt className="font-medium text-[var(--menu-text)]">Views</dt><dd>Search a view name to navigate within the active repository.</dd></div>
+              <div><dt className="font-medium text-[var(--menu-text)]">Commands</dt><dd>Try “fetch”, “theme”, “Keyboard shortcuts”, or “Operation Transcript”.</dd></div>
+            </dl>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+              <dt><kbd>{getShortcutBinding("command-palette").replace("Mod+", "Ctrl/⌘")}</kbd></dt><dd>Open command search</dd>
+              <dt><kbd>↑ / ↓</kbd></dt><dd>Move through available results</dd>
+              <dt><kbd>Enter</kbd></dt><dd>Run the selected result</dd>
+              <dt><kbd>Escape</kbd></dt><dd>Close command search while the search field is focused</dd>
+              <dt><kbd>`</kbd></dt><dd>Toggle background Git jobs when not typing</dd>
+            </dl>
+            <p>Global bindings can be changed in Keyboard shortcuts. Repository-only results are unavailable without an open repository. Git actions use the active repository; pull and push open the upstream setup flow when the current branch has no upstream. This search runs GitEye actions, not shell commands.</p>
+          </div>
+        </details>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--menu-line)] px-[var(--space-3)] py-[var(--space-2)] text-[11px] text-[var(--menu-muted)]">
+          <span>{activeRepoPath ? `Active repository · ${basename(activeRepoPath)}` : "Open a repository for Git actions and views"}</span>
+          <span>↑↓ select · Enter run · Esc close</span>
         </div>
       </section>
     </div>
@@ -498,7 +519,7 @@ function PaletteResultList({
     return (
       <div key={item.id}>
         {showSection ? (
-          <div className="px-2 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-text-muted)]">
+          <div className="px-2.5 pb-1 pt-2 text-[11px] font-medium text-[var(--menu-muted)]">
             {item.section}
           </div>
         ) : null}
@@ -581,18 +602,20 @@ function PaletteResult({
       }}
       onClick={onRun}
       className={cn(
-        "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45",
-        active ? "bg-[var(--color-bg-tertiary)]" : "hover:bg-[var(--color-bg-hover)]",
+        "flex min-h-[var(--size-menu-row)] w-full items-center gap-2 rounded-md border px-2.5 py-[var(--space-menu-row)] text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+        active
+          ? "border-[var(--menu-selected-line)] bg-[var(--menu-selected)]"
+          : "border-transparent hover:bg-[var(--menu-hover)]",
       )}
     >
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)]">
+      <span className="grid h-4 w-4 shrink-0 place-items-center text-[var(--menu-muted)]">
         {icon}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-[var(--color-text-primary)]">
+      <span className="flex min-w-0 flex-1 items-baseline gap-3">
+        <span className="max-w-[65%] shrink-0 truncate text-[12px] font-medium text-[var(--menu-text)]">
           {item.label}
         </span>
-        <span className="block truncate text-xs text-[var(--color-text-muted)]">
+        <span className="min-w-0 truncate text-[11px] text-[var(--menu-muted)]">
           {item.detail}
         </span>
       </span>

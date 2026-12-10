@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GitBranch, Globe2, Trash2, TriangleAlert, X } from "lucide-react";
@@ -7,7 +7,7 @@ import { formatAppError } from "../../lib/app-error";
 import { formatDryRunPreview } from "../../lib/git-preview";
 import type { Branch } from "../../types/git";
 import { Button } from "../ui";
-import { useAppDialog } from "../common/AppDialogProvider";
+import { useAppDialog, useAppDialogSurface } from "../common/AppDialogProvider";
 
 function splitRemoteRef(value: string | null | undefined) {
   if (!value) return null;
@@ -25,23 +25,37 @@ export function BranchDeleteDialog({
   repoPath: string | null;
   onClose: () => void;
 }) {
+  if (!branch || branch.isRemote || branch.isCurrent) return null;
+
+  return <BranchDeleteForm key={`${repoPath}:${branch.shortName}`} branch={branch} repoPath={repoPath} onClose={onClose} />;
+}
+
+function BranchDeleteForm({ branch, repoPath, onClose }: {
+  branch: Branch;
+  repoPath: string | null;
+  onClose: () => void;
+}) {
   const queryClient = useQueryClient();
   const appDialog = useAppDialog();
   const deleteLocal = useMutation(gitMutations.deleteBranch(queryClient, repoPath));
   const deleteRemote = useMutation(gitMutations.deleteRemoteBranch(queryClient, repoPath));
   const previewRemote = useMutation(gitMutations.deleteRemoteBranchDryRun(repoPath));
-  const upstream = splitRemoteRef(branch?.upstream);
+  const upstream = splitRemoteRef(branch.upstream);
   const [includeRemote, setIncludeRemote] = useState(false);
   const [force, setForce] = useState(false);
 
-  if (!branch || branch.isRemote || branch.isCurrent) return null;
-
   const busy = deleteLocal.isPending || deleteRemote.isPending || previewRemote.isPending;
+  const surface = useAppDialogSurface(true, () => {
+    if (!busy) onClose();
+  });
+  const optionId = useId();
   const error = deleteLocal.error ?? deleteRemote.error ?? previewRemote.error;
+  const errorMessage = error ? formatAppError(error) : null;
 
   const performDelete = async () => {
     let preview = "";
     if (includeRemote && upstream) {
+      surface.ref.current?.focus({ preventScroll: true });
       try {
         preview = formatDryRunPreview(
           await previewRemote.mutateAsync(upstream),
@@ -78,6 +92,7 @@ export function BranchDeleteDialog({
       tone: "danger",
     });
     if (!confirmed) return;
+    surface.ref.current?.focus({ preventScroll: true });
 
     try {
       // Preserve the local branch as the recovery point until the remote delete succeeds.
@@ -90,20 +105,23 @@ export function BranchDeleteDialog({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/60 px-4 backdrop-blur-[2px]" role="presentation">
+    <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/60 p-[var(--space-4)] backdrop-blur-[2px]" role="presentation">
       <section
+        {...surface}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="branch-delete-title"
-        className="w-[calc(100vw-2rem)] max-w-xl overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)]"
+        aria-describedby="branch-delete-target"
+        className="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-[var(--shadow-elevated)] outline-none"
       >
-        <header className="flex items-start gap-3 border-b border-[var(--color-border-muted)] px-4 py-3">
+        <header className="flex shrink-0 items-start gap-[var(--space-3)] border-b border-[var(--color-border-muted)] px-[var(--space-4)] py-[var(--space-3)]">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger)]/10 text-[var(--color-danger)]">
             <Trash2 className="h-4 w-4" />
           </div>
           <div className="min-w-0 flex-1">
             <h2 id="branch-delete-title" className="text-sm font-semibold text-[var(--color-text-primary)]">Delete branch</h2>
-            <p className="mt-1 truncate font-mono text-xs text-[var(--color-text-secondary)]">{branch.shortName}</p>
+            <p id="branch-delete-target" className="mt-1 truncate font-mono text-xs text-[var(--color-text-secondary)]" title={branch.shortName}>{branch.shortName}</p>
           </div>
           <Button
             variant="ghost"
@@ -117,8 +135,8 @@ export function BranchDeleteDialog({
           </Button>
         </header>
 
-        <div className="space-y-3 px-4 py-3">
-          <div className="flex items-start gap-2 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-3 py-2.5 text-xs">
+        <div className="min-h-0 space-y-[var(--space-3)] overflow-y-auto px-[var(--space-4)] py-[var(--space-3)]">
+          <div className="flex items-start gap-[var(--space-2)] rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-[var(--space-3)] py-[var(--space-2)] text-xs">
             <GitBranch className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-accent)]" />
             <div>
               <p className="font-medium text-[var(--color-text-primary)]">Delete local branch</p>
@@ -126,9 +144,11 @@ export function BranchDeleteDialog({
             </div>
           </div>
 
-          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-3 py-2.5 text-xs has-[:checked]:border-[var(--color-danger)]/45 has-[:checked]:bg-[var(--color-danger)]/8">
+          <label className="flex cursor-pointer items-start gap-[var(--space-2)] rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-[var(--space-3)] py-[var(--space-2)] text-xs has-[:checked]:border-[var(--color-danger)]/45 has-[:checked]:bg-[var(--color-danger)]/8">
             <input
               type="checkbox"
+              aria-labelledby={`${optionId}-force-label`}
+              aria-describedby={`${optionId}-force-help`}
               checked={force}
               disabled={busy}
               onChange={(event) => setForce(event.target.checked)}
@@ -136,16 +156,18 @@ export function BranchDeleteDialog({
             />
             <TriangleAlert className="h-4 w-4 shrink-0 text-[var(--color-danger)]" />
             <div>
-              <p className="font-medium text-[var(--color-text-primary)]">Force delete (not fully merged)</p>
-              <p className="mt-0.5 text-[var(--color-text-muted)]">
-                Deletes even when the branch holds commits that were never merged. Recovery is only possible via the reflog.
+              <p id={`${optionId}-force-label`} className="font-medium text-[var(--color-text-primary)]">Force delete (not fully merged)</p>
+              <p id={`${optionId}-force-help`} className="mt-0.5 text-[var(--color-text-muted)]">
+                Deletes the branch even if it is not fully merged. Commits unique to it may become unreachable, and recovery from another reflog is not guaranteed.
               </p>
             </div>
           </label>
 
-          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-3 py-2.5 text-xs has-[:checked]:border-[var(--color-danger)]/45 has-[:checked]:bg-[var(--color-danger)]/8">
+          <label className="flex cursor-pointer items-start gap-[var(--space-2)] rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)] px-[var(--space-3)] py-[var(--space-2)] text-xs has-[:disabled]:cursor-not-allowed has-[:checked]:border-[var(--color-danger)]/45 has-[:checked]:bg-[var(--color-danger)]/8">
             <input
               type="checkbox"
+              aria-labelledby={`${optionId}-remote-label`}
+              aria-describedby={`${optionId}-remote-help`}
               checked={includeRemote}
               disabled={!upstream || busy}
               onChange={(event) => setIncludeRemote(event.target.checked)}
@@ -153,17 +175,17 @@ export function BranchDeleteDialog({
             />
             <Globe2 className="h-4 w-4 shrink-0 text-[var(--color-warning)]" />
             <div>
-              <p className="font-medium text-[var(--color-text-primary)]">Also delete tracking remote branch</p>
-              <p className="mt-0.5 text-[var(--color-text-muted)]">
+              <p id={`${optionId}-remote-label`} className="font-medium text-[var(--color-text-primary)]">Also delete tracking remote branch</p>
+              <p id={`${optionId}-remote-help`} className="mt-0.5 text-[var(--color-text-muted)]">
                 {branch.upstream ?? "No tracking upstream configured for this branch."}
               </p>
             </div>
           </label>
 
-          {error ? (
-            <p className="rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger)]">
-              {formatAppError(error)}
-              {!force && /not fully merged|unmerged/i.test(formatAppError(error)) ? (
+          {errorMessage ? (
+            <p role="alert" className="break-words rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-[var(--space-3)] py-[var(--space-2)] text-xs text-[var(--color-danger)]">
+              {errorMessage}
+              {!force && /not fully merged|unmerged/i.test(errorMessage) ? (
                 <span className="mt-1 block">
                   Enable “Force delete” above to remove it anyway.
                 </span>
@@ -172,7 +194,7 @@ export function BranchDeleteDialog({
           ) : null}
         </div>
 
-        <footer className="flex items-center justify-end gap-2 border-t border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]/70 px-4 py-2.5">
+        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-[var(--space-2)] border-t border-[var(--color-border-muted)] bg-[var(--color-bg-tertiary)]/70 px-[var(--space-4)] py-[var(--space-2)]">
           <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button variant="danger" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => void performDelete()} disabled={busy}>
             {includeRemote

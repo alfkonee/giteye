@@ -121,7 +121,7 @@ function TreeEntries<T>({
           return (
             <div key={entry.path}>
               <div
-                className="group flex min-h-[22px] w-full items-center gap-1 pr-1 transition-colors hover:bg-[var(--color-bg-hover)]"
+                className="giteye-directory-row group flex min-h-[22px] w-full items-center gap-1 pr-1 transition-colors hover:bg-[var(--color-bg-hover)]"
                 onContextMenu={(event) => onDirectoryContextMenu?.(event, entry.path, items)}
               >
                 <button
@@ -172,7 +172,7 @@ function TreeEntries<T>({
               }
             }}
             className={cn(
-              "group grid min-h-[24px] w-full cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-1.5 px-1.5 text-left transition-colors",
+              "giteye-file-row group grid min-h-[24px] w-full cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-1.5 px-1.5 text-left transition-colors",
               selected
                 ? "giteye-selected-row"
                 : "hover:bg-[var(--color-bg-hover)]",
