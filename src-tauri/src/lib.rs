@@ -5,6 +5,7 @@ mod git;
 mod keychain;
 pub mod launch;
 mod models;
+mod process;
 mod storage;
 mod watcher;
 

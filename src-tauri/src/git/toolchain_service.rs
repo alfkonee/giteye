@@ -1,5 +1,6 @@
 use crate::errors::AppError;
 use crate::git::cli::GitCli;
+use crate::process::background_command;
 use crate::storage;
 use bzip2::read::BzDecoder;
 use flate2::read::GzDecoder;
@@ -456,7 +457,7 @@ fn validate_git_executable(path: &Path) -> Result<(), AppError> {
             "The selected executable must be named {expected_name} so Git-dependent tools can locate it"
         )));
     }
-    let version = command_version(Command::new(path), &["--version"]);
+    let version = command_version(background_command(path), &["--version"]);
     if version
         .as_deref()
         .is_none_or(|value| !value.to_ascii_lowercase().starts_with("git version"))
@@ -563,7 +564,7 @@ fn ensure_micromamba(
         .join("bin")
         .join(executable_name);
     if destination.is_file()
-        && command_version(Command::new(&destination), &["--version"])
+        && command_version(background_command(&destination), &["--version"])
             .as_deref()
             .is_some_and(|version| version.contains(MICROMAMBA_VERSION))
     {
@@ -602,7 +603,7 @@ fn ensure_micromamba(
         fs::set_permissions(&temporary, fs::Permissions::from_mode(0o755))
             .map_err(|error| AppError::IoError(error.to_string()))?;
     }
-    if command_version(Command::new(&temporary), &["--version"])
+    if command_version(background_command(&temporary), &["--version"])
         .as_deref()
         .is_none_or(|version| !version.contains(MICROMAMBA_VERSION))
     {
@@ -641,7 +642,7 @@ fn prune_managed_git_versions(app: &tauri::AppHandle, active: &Path) {
 }
 
 fn run_installer(spec: &CommandSpec, cancellation: &AtomicBool) -> Result<(), AppError> {
-    let mut child = Command::new(&spec.program)
+    let mut child = background_command(&spec.program)
         .args(&spec.args)
         .spawn()
         .map_err(|error| AppError::IoError(error.to_string()))?;

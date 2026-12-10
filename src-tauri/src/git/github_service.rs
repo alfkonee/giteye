@@ -5,12 +5,13 @@ use crate::models::github::{
     PullRequestDiff, PullRequestFileDiff, PullRequestSummary, RepositoryGithubOverview,
     ReviewCommentSummary, ReviewRequestSummary, ReviewSummary,
 };
+use crate::process::background_command;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, LazyLock, Mutex,
@@ -1778,7 +1779,7 @@ fn run_gh_once(
     stdout_limit: usize,
     request_context: Option<&GithubRequestContext>,
 ) -> Result<String, GhRunError> {
-    let mut command = Command::new(program);
+    let mut command = background_command(program);
     GitCli::configure_command_environment(&mut command);
     let mut child = command
         .args(args)

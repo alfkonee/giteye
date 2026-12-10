@@ -1,5 +1,6 @@
 use crate::errors::AppError;
 use crate::models::{SshAgentIdentity, SshKey, SshStatus};
+use crate::process::background_command;
 use directories::UserDirs;
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -7,7 +8,6 @@ use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 pub fn get_ssh_status() -> Result<SshStatus, AppError> {
     let ssh_dir = ssh_dir()?;
@@ -51,7 +51,7 @@ pub fn generate_ssh_key(name: &str, comment: Option<&str>) -> Result<SshStatus, 
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or("giteye");
-    let output = Command::new("ssh-keygen")
+    let output = background_command("ssh-keygen")
         .args([OsStr::new("-t"), OsStr::new("ed25519"), OsStr::new("-C")])
         .arg(key_comment)
         .arg("-f")
@@ -77,7 +77,7 @@ pub fn add_ssh_key_to_agent(name: &str) -> Result<SshStatus, AppError> {
         )));
     }
 
-    let output = Command::new("ssh-add")
+    let output = background_command("ssh-add")
         .arg(&key_path)
         .output()
         .map_err(|err| AppError::GitError(format!("Failed to run ssh-add: {err}")))?;
@@ -199,7 +199,7 @@ fn private_key_path(public_key_path: &Path) -> PathBuf {
 }
 
 fn key_fingerprint(public_key_path: &Path) -> Option<String> {
-    let output = Command::new("ssh-keygen")
+    let output = background_command("ssh-keygen")
         .args([OsStr::new("-lf")])
         .arg(public_key_path)
         .output()
@@ -211,7 +211,7 @@ fn key_fingerprint(public_key_path: &Path) -> Option<String> {
 }
 
 fn list_agent_identities() -> (bool, Option<String>, Vec<SshAgentIdentity>) {
-    let output = match Command::new("ssh-add").arg("-l").output() {
+    let output = match background_command("ssh-add").arg("-l").output() {
         Ok(output) => output,
         Err(err) => {
             return (
@@ -245,7 +245,7 @@ fn list_agent_identities() -> (bool, Option<String>, Vec<SshAgentIdentity>) {
 }
 
 fn command_available(command: &str) -> bool {
-    Command::new(command).arg("-?").output().is_ok()
+    background_command(command).arg("-?").output().is_ok()
 }
 
 fn command_message(output: &std::process::Output) -> String {

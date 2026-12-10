@@ -1,4 +1,5 @@
 use crate::errors::AppError;
+use crate::process::background_command;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -33,7 +34,7 @@ impl GitCli {
             .ok()
             .and_then(|path| path.clone())
             .unwrap_or_else(|| PathBuf::from("git"));
-        let mut command = Command::new(executable);
+        let mut command = background_command(executable);
         Self::configure_command_environment(&mut command);
         // GitEye parses and re-applies diff output, which requires canonical `a/` `b/`
         // prefixes; user settings like diff.mnemonicPrefix (`i/` `w/` `c/`) break that.
