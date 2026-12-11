@@ -30,7 +30,7 @@ struct SnapshotFingerprint {
 
 struct SnapshotCacheEntry {
     fingerprint: SnapshotFingerprint,
-    completed_at: Instant,
+    started_at: Instant,
     snapshot: RepositorySnapshot,
 }
 
@@ -117,15 +117,16 @@ fn read_repository_snapshot(
     let fingerprint = snapshot_fingerprint(path, &repo_key)?;
     if let Some(entry) = cached.as_ref().filter(|entry| {
         entry.fingerprint == fingerprint
-            && refresh_after.is_none_or(|time| entry.completed_at >= time)
+            && refresh_after.is_none_or(|time| entry.started_at >= time)
     }) {
         return Ok(entry.snapshot.clone());
     }
+    let started_at = Instant::now();
     let snapshot = build_repository_snapshot(path)?;
     mark_node_fresh(&repo_key, RepoStateNode::Snapshot, format!("{fingerprint:?}"));
     *cached = Some(SnapshotCacheEntry {
         fingerprint,
-        completed_at: Instant::now(),
+        started_at,
         snapshot: snapshot.clone(),
     });
     Ok(snapshot)
