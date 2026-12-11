@@ -21,6 +21,22 @@ test("opening, switching and closing tabs leave the other repositories continuou
   expect(stops).toEqual(["A"]);
 });
 
+test("a later tab change retries a failed watch without restarting healthy watches", async () => {
+  const starts: string[] = [];
+  const watching = new RepositoryWatchRegistration({
+    startRepositoryWatch: async (path) => {
+      starts.push(path);
+      if (starts.length === 1) throw new Error("temporarily unavailable");
+    },
+    stopRepositoryWatch: async () => {},
+  });
+  watching.setPaths(["A", "B"]);
+  await Promise.resolve();
+  watching.setPaths(["A", "B", "C"]);
+  await Promise.resolve();
+  expect(starts).toEqual(["A", "B", "A", "C"]);
+});
+
 test("a pending stop cannot dispose the watch for a reopened repository", async () => {
   const stop = Promise.withResolvers<void>();
   const calls: string[] = [];

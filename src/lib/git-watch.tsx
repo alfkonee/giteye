@@ -27,13 +27,12 @@ export class RepositoryWatchRegistration {
   constructor(private api: Pick<typeof gitApi, "startRepositoryWatch" | "stopRepositoryWatch">) {}
 
   setPaths(paths: readonly string[]) {
-    const previous = this.desired;
     this.desired = new Set(paths);
-    for (const path of previous) {
+    for (const path of this.active) {
       if (!this.desired.has(path)) void this.reconcile(path);
     }
     for (const path of this.desired) {
-      if (!previous.has(path)) void this.reconcile(path);
+      if (!this.active.has(path)) void this.reconcile(path);
     }
   }
 
