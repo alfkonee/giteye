@@ -18,8 +18,8 @@ export function RepositoryTabs({ collapsed = false }: { collapsed?: boolean }) {
   const setCommandLogOpen = useJobStore((s) => s.setCommandLogOpen);
   const setRepoFilter = useJobStore((s) => s.setRepoFilter);
   const activeRepositoryRef = useRef<HTMLButtonElement>(null);
-  const snapshotQueries = useQueries({
-    queries: openRepoPaths.map((repoPath) => gitQueries.repositorySnapshot(repoPath)),
+  const infoQueries = useQueries({
+    queries: openRepoPaths.map((repoPath) => gitQueries.repositoryInfo(repoPath, repoPath === activeRepoPath)),
   });
   const runningJobsByRepo = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -62,13 +62,14 @@ export function RepositoryTabs({ collapsed = false }: { collapsed?: boolean }) {
       {(collapsed || repositoriesExpanded) && (
         <div className="min-h-0 space-y-0.5 overflow-y-auto overscroll-contain">
         {openRepoPaths.map((repoPath, index) => {
-          const snapshot = snapshotQueries[index]?.data;
-          const repoInfo = snapshot?.repositoryInfo;
+          const repoInfo = infoQueries[index]?.data;
           const repoName = repoInfo?.name ?? basename(repoPath);
           const branchName = repoInfo?.currentBranch;
           const isActive = activeRepoPath === repoPath;
           const runningJobCount = runningJobsByRepo[repoPath] ?? 0;
-          const status = repoInfo ? (repoInfo.isClean ? "Clean" : "Dirty") : "Loading status";
+          const status = repoInfo
+            ? `${isActive ? "" : "Last checked: "}${repoInfo.isClean ? "Clean" : "Dirty"}`
+            : isActive ? "Loading status" : "Status not checked";
           const description = `${repoName} · ${repoPath}${branchName ? ` · ${branchName}` : ""} · ${status}`;
 
           return (

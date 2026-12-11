@@ -147,6 +147,7 @@ export const scenarios = [
         return refs.length === 2 && /^[a-f0-9]{40}$/.test(refs[0]) && refs[0] === refs[1];
       }, submodule);
       await ctx.assert({ selector: `${inspector} p`, textIncludes: 'Initialized Yes' });
+      await ctx.click({ selector: '.topology-list details summary' });
       await ctx.assert({ selector: '.topology-list details[open] summary', textIncludes: 'Recursive foreach status' });
       await ctx.assert({ selector: '.topology-list details[open] [title="libs/child"]' });
       await ctx.assert({ selector: '.topology-list details[open] span', text: '0 modified · 0 staged' });

@@ -7,8 +7,6 @@ import type {
 import type {
   RepositoryInfo,
   RepositorySnapshot,
-  BranchSummary,
-  WorkspaceSummary,
   GitStatusFile,
   CommitRequest,
   CommitSummary,
@@ -236,14 +234,6 @@ export const gitApi = {
   getRepositorySnapshot: (path: string) =>
     invoke<RepositorySnapshot>("get_repository_snapshot", { path }),
 
-  getBranchSummary: (path: string) =>
-    invoke<BranchSummary>("get_branch_summary", { path }),
-
-  getWorkspaceSummary: (path: string) =>
-    invoke<WorkspaceSummary>("get_workspace_summary", { path }),
-
-  warmRepositoryContext: (repoPath: string, includeGithub: boolean) =>
-    invoke<void>("warm_repository_context", { repoPath, includeGithub }),
   listRecentRepositories: () =>
     invoke<RecentRepo[]>("list_recent_repositories"),
   hubCommitActivity: (repoPaths: string[]) =>

@@ -370,10 +370,6 @@ export const gitKeys = {
   ) => [...gitKeys.repository(repoPath), "pickaxe", request] as const,
   lostCommits: (repoPath: string | null | undefined, limit?: number) =>
     [...gitKeys.repository(repoPath), "lost-commits", limit ?? null] as const,
-  branchSummary: (repoPath: string | null | undefined) =>
-    [...gitKeys.repository(repoPath), "branch-summary"] as const,
-  workspaceSummary: (repoPath: string | null | undefined) =>
-    [...gitKeys.repository(repoPath), "workspace-summary"] as const,
   branches: (repoPath: string | null | undefined) =>
     [...gitKeys.repository(repoPath), "branches"] as const,
   gitIdentity: (repoPath: string | null | undefined) =>
@@ -460,165 +456,50 @@ export function invalidateGitState(
 export function invalidateGitStateByReason(
   queryClient: QueryClient,
   repoPath: string | null | undefined,
-  reason: GitInvalidationReason | string,
+  reason: string | readonly string[],
 ) {
   if (!repoPath) {
     return invalidateGitState(queryClient, repoPath);
   }
 
-  const invalidations = [
-    queryClient.invalidateQueries({
-      queryKey: gitKeys.repositorySnapshot(repoPath),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: gitKeys.operationSummary(repoPath),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: [...gitKeys.repository(repoPath), "conflict-content"],
-    }),
-  ];
-
-  if (reason === "worktree") {
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: gitKeys.worktrees(repoPath) }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: gitKeys.submodules(repoPath) }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "submodule-foreach-status"],
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "file-diff"],
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: gitKeys.stashes(repoPath) }),
-    );
+  const reasons = typeof reason === "string" ? [reason] : reason;
+  const worktree = reasons.includes("worktree");
+  const refs = reasons.some((value) =>
+    value === "refs" || value === "remote" || value === "rebase" ||
+    value === "reflog" || value === "bisect",
+  );
+  const affected = new Set(["snapshot", "operation-summary", "conflict-content"]);
+  if (worktree || refs) {
+    affected.add("worktrees");
+    affected.add("submodules");
   }
-
-  if (
-    reason === "refs" ||
-    reason === "remote" ||
-    reason === "rebase" ||
-    reason === "reflog" ||
-    reason === "bisect"
-  ) {
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: gitKeys.stashes(repoPath) }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: gitKeys.worktrees(repoPath) }),
-      queryClient.invalidateQueries({ queryKey: gitKeys.submodules(repoPath) }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: gitKeys.branchSummary(repoPath),
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "commits"],
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "ref-history"],
-      }),
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "merge-base"],
-      }),
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "revision"],
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "commit-details"],
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "commit-diff"],
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "commit-range-diff"],
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "commit-range-files"],
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: gitKeys.branches(repoPath) }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: gitKeys.remotes(repoPath) }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: gitKeys.tags(repoPath) }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "reflog"],
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "branch-pull-requests"],
-      }),
-    );
+  if (worktree) {
+    affected.add("submodule-foreach-status");
+    affected.add("file-diff");
   }
-
-  if (reason === "worktree" || reason === "rebase" || reason === "bisect") {
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: gitKeys.workspaceSummary(repoPath),
-      }),
-    );
+  if (refs) {
+    affected.add("stashes");
+    for (const key of [
+      "commits", "ref-history", "merge-base", "revision", "commit-details",
+      "commit-diff", "commit-range-diff", "commit-range-files", "branches",
+      "remotes", "tags", "reflog", "branch-pull-requests",
+    ]) affected.add(key);
   }
-
-  if (reason === "remote") {
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: gitKeys.githubOverview(repoPath),
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "pull-request-diff"],
-      }),
-    );
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: [...gitKeys.repository(repoPath), "pull-request-summary"],
-      }),
-    );
+  if (reasons.includes("remote")) {
+    affected.add("github-overview");
+    affected.add("pull-request-diff");
+    affected.add("pull-request-summary");
   }
+  if (reasons.includes("rebase")) affected.add("rerere-status");
+  if (reasons.includes("bisect")) affected.add("bisect-state");
 
-  if (reason === "rebase") {
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: gitKeys.rerereStatus(repoPath),
-      }),
-    );
-  }
-
-  if (reason === "bisect") {
-    invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: gitKeys.bisectState(repoPath),
-      }),
-    );
-  }
-
-  return Promise.all(invalidations);
+  const repositoryKey = gitKeys.repository(repoPath);
+  // Invalidate the union in one pass. Invalidating each reason independently
+  // cancels and restarts shared reads; an already dispatched IPC still runs.
+  return queryClient.invalidateQueries({
+    queryKey: repositoryKey,
+    predicate: ({ queryKey }) => affected.has(queryKey[repositoryKey.length] as string),
+  });
 }
 
 const RECOVERY_HINTS = {
@@ -721,12 +602,11 @@ function describeGitActionError(error: unknown, operationRecoveryHint: string | 
 
 async function refreshRepositoryLists(
   queryClient: QueryClient,
-  context?: GitMutationNoticeContext,
+  refetchActive: boolean,
 ) {
-  setGitActionDetail(context, "Refreshing repository lists…");
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: gitKeys.recentRepositories() }),
-    queryClient.invalidateQueries({ queryKey: gitKeys.favoriteRepositories() }),
+    queryClient.invalidateQueries({ queryKey: gitKeys.recentRepositories(), refetchType: refetchActive ? "active" : "none" }),
+    queryClient.invalidateQueries({ queryKey: gitKeys.favoriteRepositories(), refetchType: refetchActive ? "active" : "none" }),
   ]);
 }
 
@@ -737,12 +617,7 @@ async function refreshGitStateAfterAction(
   reasons: GitInvalidationReason | GitInvalidationReason[] = "worktree",
 ) {
   setGitActionDetail(context, "Refreshing affected repository views…");
-  const reasonList = Array.isArray(reasons) ? reasons : [reasons];
-  await Promise.all(
-    reasonList.map((reason) =>
-      invalidateGitStateByReason(queryClient, repoPath, reason),
-    ),
-  );
+  await invalidateGitStateByReason(queryClient, repoPath, reasons);
 }
 
 export const gitQueries = {
@@ -753,11 +628,11 @@ export const gitQueries = {
       enabled: enabledRepo(repoPath),
     }),
 
-  repositoryInfo: (repoPath: string | null) =>
+  repositoryInfo: (repoPath: string | null, enabled = true) =>
     queryOptions({
       queryKey: gitKeys.repositorySnapshot(repoPath),
       queryFn: () => gitApi.getRepositorySnapshot(repoPath!),
-      enabled: enabledRepo(repoPath),
+      enabled: enabledRepo(repoPath) && enabled,
       select: (snapshot) => snapshot.repositoryInfo,
     }),
 
@@ -844,20 +719,6 @@ export const gitQueries = {
       queryFn: () => gitApi.getRepositorySnapshot(repoPath!),
       enabled: enabledRepo(repoPath),
       select: (snapshot) => snapshot.files.filter((file) => file.unstaged),
-    }),
-
-  branchSummary: (repoPath: string | null, enabled = true) =>
-    queryOptions({
-      queryKey: gitKeys.branchSummary(repoPath),
-      queryFn: () => gitApi.getBranchSummary(repoPath!),
-      enabled: enabledRepo(repoPath) && enabled,
-    }),
-
-  workspaceSummary: (repoPath: string | null, enabled = true) =>
-    queryOptions({
-      queryKey: gitKeys.workspaceSummary(repoPath),
-      queryFn: () => gitApi.getWorkspaceSummary(repoPath!),
-      enabled: enabledRepo(repoPath) && enabled,
     }),
 
   commits: (repoPath: string | null, limit?: number) =>
@@ -1096,12 +957,12 @@ export const gitQueries = {
       enabled: enabledRepo(repoPath) && enabled,
     }),
 
-  operationSummary: (repoPath: string | null, enabled = true) =>
+  operationSummary: (repoPath: string | null, poll = false) =>
     queryOptions({
       queryKey: gitKeys.operationSummary(repoPath),
       queryFn: () => gitApi.getOperationSummary(repoPath!),
-      enabled: enabledRepo(repoPath) && enabled,
-      refetchInterval: (query) => (query.state.data?.operation ? 3000 : false),
+      enabled: enabledRepo(repoPath),
+      refetchInterval: (query) => poll && query.state.data?.operation ? 3000 : false,
     }),
 
   rerereStatus: (repoPath: string | null, enabled = true) =>
@@ -1220,10 +1081,13 @@ export const gitMutations = {
           gitKeys.repositorySnapshot(data.repositoryInfo.path),
           data,
         );
-        if (context && useNoticeStore.getState().repositoryOpenStatus?.id === context.id) {
+        const isLatest = context && useNoticeStore.getState().repositoryOpenStatus?.id === context.id;
+        if (isLatest) {
           setActiveRepoPath(data.repositoryInfo.path);
         }
-        await refreshRepositoryLists(queryClient);
+        // The hub may still be subscribed until React commits the navigation.
+        // Leave its lists stale for the next visit instead of scanning every repo now.
+        await refreshRepositoryLists(queryClient, !isLatest);
         if (context) {
           useNoticeStore.getState().finishRepositoryOpen(
             context,
@@ -1258,16 +1122,13 @@ export const gitMutations = {
           data,
         );
         setActiveRepoPath(data.repositoryInfo.path);
-        await refreshRepositoryLists(queryClient, context);
+        await refreshRepositoryLists(queryClient, false);
         finishGitActionNotice(context, "Repository initialized.");
       },
       onError: (error, _path, context) => failGitActionNotice(context, error),
     }),
 
-  cloneRepository: (
-    queryClient: QueryClient,
-    _setActiveRepoPath: (path: string | null) => void,
-  ) =>
+  cloneRepository: () =>
     mutationOptions({
       mutationFn: ({
         url,
@@ -1282,8 +1143,7 @@ export const gitMutations = {
           `${url} → ${destination}`,
           destination,
         ),
-      onSuccess: async (job, _variables, context) => {
-        await refreshRepositoryLists(queryClient, context);
+      onSuccess: (job, _variables, context) => {
         finishGitActionNotice(
           context,
           `${job.title} queued. Track progress in the command log.`,
@@ -1311,7 +1171,7 @@ export const gitMutations = {
           repoPath,
         ),
       onSuccess: async (_data, _variables, context) => {
-        await refreshRepositoryLists(queryClient, context);
+        await refreshRepositoryLists(queryClient, true);
         finishGitActionNotice(context, "Repository lists refreshed.");
       },
       onError: (error, _variables, context) =>
@@ -1328,7 +1188,7 @@ export const gitMutations = {
           repoPath,
         ),
       onSuccess: async (_data, _variables, context) => {
-        await refreshRepositoryLists(queryClient, context);
+        await refreshRepositoryLists(queryClient, true);
         finishGitActionNotice(context, "Removed from recent repositories.");
       },
       onError: (error, _variables, context) =>

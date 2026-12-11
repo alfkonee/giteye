@@ -113,7 +113,7 @@ function RepositorySettingsForPath({ repoPath }: { repoPath: string }) {
   const [tab, setTab] = useState<RepoSettingsTab>("general");
   const [prefs, setPrefs] = useState(() => loadPrefs(repoPath));
   const { data: repoInfo } = useQuery(gitQueries.repositoryInfo(repoPath));
-  const remotes = useQuery(gitQueries.remotes(repoPath));
+  const remotes = useQuery(gitQueries.remotes(repoPath, tab === "general" || tab === "remotes"));
   const lfs = useQuery(gitQueries.lfsStatus(repoPath, tab === "hooks"));
   const credentials = useQuery(gitQueries.gitCredentialConfig(repoPath, tab === "security"));
   const removeRecent = useMutation(gitMutations.removeRecentRepository(queryClient));

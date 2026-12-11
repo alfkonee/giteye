@@ -55,7 +55,7 @@ type SubmoduleRow = {
   status: string;
   isInitialized: boolean;
   hasChanges: boolean;
-  foreachStatus: SubmoduleForeachStatus | null;
+  checkout: SubmoduleForeachStatus;
 };
 
 type AddSubmoduleForm = {
@@ -172,16 +172,11 @@ function toWorktreeRow(worktree: Worktree, activeRepoPath: string): WorktreeRow 
   };
 }
 
-function toSubmoduleRow(
-  submodule: Submodule,
-  foreachStatus: SubmoduleForeachStatus | null,
-): SubmoduleRow {
-  const behind = foreachStatus?.behind ?? submodule.behind ?? 0;
-  const ahead = foreachStatus?.ahead ?? submodule.ahead ?? 0;
-  const initialized = foreachStatus?.initialized ?? submodule.isInitialized;
+function toSubmoduleRow(submodule: Submodule): SubmoduleRow {
+  const { checkout, ahead, behind, isInitialized } = submodule;
   const status = formatStatus(
-    foreachStatus?.status === "Conflict" || (foreachStatus?.status === "Modified" && submodule.status !== "Conflict") ? foreachStatus.status : submodule.status,
-    !initialized ? "Not initialized" : behind > 0 ? "Updates available" : "Up to date",
+    checkout.status === "Conflict" || (checkout.status === "Modified" && submodule.status !== "Conflict") ? checkout.status : submodule.status,
+    !isInitialized ? "Not initialized" : behind > 0 ? "Updates available" : "Up to date",
   );
 
   return {
@@ -190,16 +185,16 @@ function toSubmoduleRow(
     name: submodule.name || submodule.path,
     url: submodule.url ?? "—",
     pinnedCommit: submodule.pinnedCommit ?? "—",
-    currentCommit: (foreachStatus?.head ?? submodule.currentCommit) || "—",
+    currentCommit: submodule.currentCommit ?? "—",
     behind,
     ahead,
     branch: submodule.branch ?? "—",
-    checkoutRef: foreachStatus?.detached ? "Detached HEAD" : foreachStatus?.branch ?? "—",
+    checkoutRef: checkout.detached ? "Detached HEAD" : checkout.branch ?? "—",
     recursive: submodule.isRecursive ? "Yes" : "No",
     status,
-    isInitialized: initialized,
-    hasChanges: submodule.hasChanges || Boolean(foreachStatus && (foreachStatus.modifiedFiles > 0 || foreachStatus.stagedFiles > 0)),
-    foreachStatus,
+    isInitialized,
+    hasChanges: submodule.hasChanges,
+    checkout,
   };
 }
 
@@ -251,15 +246,27 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
   const setSelectedWorktreePath = useAppStore((s) => s.setSelectedWorktreePath);
   const selectedSubmodulePath = useAppStore((s) => s.selectedSubmodulePath);
   const setSelectedSubmodulePath = useAppStore((s) => s.setSelectedSubmodulePath);
-  const worktreesQuery = useQuery(gitQueries.worktrees(activeRepoPath));
-  const submodulesQuery = useQuery(gitQueries.submodules(activeRepoPath));
-  const foreachStatusQuery = useQuery(
-    gitQueries.submoduleForeachStatus(
+  // Metadata events do not cover arbitrary working-file edits. Poll live
+  // status only while inspecting this topology, not in every repository view.
+  const worktreesQuery = useQuery({
+    ...gitQueries.worktrees(activeRepoPath, section === "worktrees"),
+    refetchInterval: (query) => query.state.data?.length ? 30_000 : false,
+  });
+  const submodulesQuery = useQuery({
+    ...gitQueries.submodules(activeRepoPath, section === "submodules"),
+    refetchInterval: (query) => query.state.data?.length ? 30_000 : false,
+  });
+  const [expandedForeachRepo, setExpandedForeachRepo] = useState<string | null>(null);
+  const foreachOpen = Boolean(activeRepoPath && expandedForeachRepo === activeRepoPath);
+  const hasNested = submodulesQuery.data?.some((module) => module.isRecursive) ?? false;
+  const foreachStatusQuery = useQuery({
+    ...gitQueries.submoduleForeachStatus(
       activeRepoPath,
       true,
-      Boolean(activeRepoPath && (submodulesQuery.data?.length ?? 0) > 0),
+      section === "submodules" && foreachOpen && hasNested,
     ),
-  );
+    refetchInterval: 30_000,
+  });
   const updateSubmodule = useMutation(gitMutations.updateSubmodule(queryClient, activeRepoPath));
   const addSubmodule = useMutation(gitMutations.addSubmodule(queryClient, activeRepoPath));
   const syncSubmodules = useMutation(gitMutations.syncSubmodules(queryClient, activeRepoPath));
@@ -333,9 +340,11 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
     }
   };
 
-  const foreachStatusByPath = new Map((foreachStatusQuery.data ?? []).map((row) => [row.path, row]));
+  const foreachRows = !foreachOpen ? [] : hasNested
+    ? foreachStatusQuery.data ?? []
+    : submodulesQuery.data?.map((module) => module.checkout) ?? [];
   const allWorktreeRows = activeRepoPath ? (worktreesQuery.data ?? []).map((worktree) => toWorktreeRow(worktree, activeRepoPath)) : [];
-  const allSubmoduleRows = (submodulesQuery.data ?? []).map((submodule) => toSubmoduleRow(submodule, foreachStatusByPath.get(submodule.path) ?? null));
+  const allSubmoduleRows = (submodulesQuery.data ?? []).map(toSubmoduleRow);
   const worktreeRows = allWorktreeRows.filter((row) => rowMatchesFilter([row.name, row.path, row.branch, row.status, row.lockReason], worktreeFilter));
   const submoduleRows = allSubmoduleRows.filter((row) => rowMatchesFilter([row.name, row.path, row.url, row.branch, row.status], submoduleFilter));
   const selectedWorktree = worktreeRows.find((worktree) => worktree.path === selectedWorktreePath) ?? worktreeRows.find((worktree) => worktree.prunable || worktree.isDetached || worktree.isLocked) ?? worktreeRows.find((worktree) => !worktree.isCurrent) ?? worktreeRows[0] ?? null;
@@ -614,8 +623,8 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
             : `${allSubmoduleRows.length} submodules · ${outdatedSubmodules} behind their upstream`}</p>
         </div>
         <nav className="topology-tabs" aria-label="Repository workspace">
-          <button type="button" aria-current={activeWorkspaceSection === "worktrees" ? "page" : undefined} onClick={() => setActiveWorkspaceSection("worktrees")}>Worktrees <span>{allWorktreeRows.length}</span></button>
-          <button type="button" aria-current={activeWorkspaceSection === "submodules" ? "page" : undefined} onClick={() => setActiveWorkspaceSection("submodules")}>Submodules <span>{allSubmoduleRows.length}</span></button>
+          <button type="button" aria-current={activeWorkspaceSection === "worktrees" ? "page" : undefined} onClick={() => setActiveWorkspaceSection("worktrees")}>Worktrees <span>{worktreesQuery.data?.length}</span></button>
+          <button type="button" aria-current={activeWorkspaceSection === "submodules" ? "page" : undefined} onClick={() => setActiveWorkspaceSection("submodules")}>Submodules <span>{submodulesQuery.data?.length}</span></button>
         </nav>
       </header>
 
@@ -689,7 +698,11 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                   <Button variant="primary" disabled={!activeRepoPath || isSubmoduleMutating} onClick={openAddSubmoduleDialog}>{addSubmodule.isPending ? "Adding…" : "Add Submodule"}</Button>
                   <Button variant="secondary" disabled={!canMutateSubmodules} onClick={() => handleSubmoduleInitUpdate(null)}>Init/update recursive</Button>
                   <Button variant="secondary" disabled={!canMutateSubmodules} onClick={() => void handleSyncSubmodules()}>Sync recursive</Button>
-                  <Button variant="secondary" disabled={!activeRepoPath || foreachStatusQuery.isFetching} onClick={() => { void foreachStatusQuery.refetch(); }}>Refresh foreach</Button>
+                  <Button variant="secondary" disabled={!activeRepoPath || submodulesQuery.isFetching || foreachStatusQuery.isFetching} onClick={() => {
+                    setExpandedForeachRepo(activeRepoPath);
+                    void submodulesQuery.refetch();
+                    if (hasNested) void foreachStatusQuery.refetch();
+                  }}>Refresh foreach</Button>
                 </div>
               </div>
               <div className="min-h-0 flex-1 overflow-auto">
@@ -712,12 +725,13 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                   <EmptyState title={submoduleFilter.trim() && allSubmoduleRows.length ? "No submodules match your filter." : activeRepoPath ? "No submodules returned by the repository." : "Open a repository to load submodules."} />
                 )}
               </div>
-              {foreachStatusQuery.data && foreachStatusQuery.data.length > 0 ? (
-                <details className="topology-foreach" open>
-                  <summary>Recursive foreach status · {foreachStatusQuery.data.length} entries</summary>
+              {submodulesQuery.data?.length ? (
+                <details className="topology-foreach" open={foreachOpen}
+                  onToggle={(event) => setExpandedForeachRepo(event.currentTarget.open ? activeRepoPath : null)}>
+                  <summary>Recursive foreach status{foreachOpen && !foreachStatusQuery.isLoading ? ` · ${foreachRows.length} entries` : ""}</summary>
                   <div className="topology-foreach-list">
                     <div className="topology-foreach-row topology-foreach-heading"><span>Path</span><span>Branch / HEAD</span><span>Changes</span><span>A / B</span></div>
-                    {foreachStatusQuery.data.map((status) => (
+                    {foreachRows.map((status) => (
                       <div key={status.path} className="topology-foreach-row">
                         <span className="truncate" title={status.path}>{status.path}</span>
                         <span className="truncate" title={status.head ?? undefined}>{status.detached ? `detached ${shortHash(status.head)}` : status.branch ?? "—"}</span>
@@ -813,7 +827,7 @@ export function WorktreesSubmodules({ section = "worktrees" }: WorktreesSubmodul
                     <p className="flex justify-between">Ahead / Behind <span>{selectedSubmodule.ahead}/{selectedSubmodule.behind}</span></p>
                     <p className="flex justify-between">Nested recursive <span>{selectedSubmodule.recursive}</span></p>
                     <p className="flex justify-between">Initialized <span>{selectedSubmodule.isInitialized ? "Yes" : "No"}</span></p>
-                    <p>Module changes <span>{selectedSubmodule.foreachStatus ? `${selectedSubmodule.foreachStatus.modifiedFiles} modified · ${selectedSubmodule.foreachStatus.stagedFiles} staged` : selectedSubmodule.hasChanges ? "Local changes reported" : "—"}</span></p>
+                    <p>Module changes <span>{selectedSubmodule.checkout.modifiedFiles} modified · {selectedSubmodule.checkout.stagedFiles} staged</span></p>
                     {selectedSubmodule.hasChanges ? <p>Parent status <span>Module changes or changed gitlink</span></p> : null}
                   </div>
                   {selectedSubmodule.behind > 0 ? <p className="mt-4 rounded-md border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3 text-xs text-[var(--color-warning)]"><AlertCircle className="mr-2 inline h-4 w-4" /> {selectedSubmodule.name} is {selectedSubmodule.behind} commits behind its checkout upstream.</p> : null}

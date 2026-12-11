@@ -164,12 +164,7 @@ export function CommitHistory({
     }
   }, [selectedCommitRange]);
 
-  useEffect(() => {
-    setCommitLimit(INITIAL_COMMIT_LIMIT);
-    setLocateBase(null);
-    setLocateError(null);
-    return () => { navigationEpoch.current += 1; };
-  }, [activeRepoPath]);
+  useEffect(() => () => { navigationEpoch.current += 1; }, []);
 
   const virtualizer = useVirtualizer({
     count: historyRows.length + (hasMoreCommits ? 1 : 0),

@@ -30,20 +30,6 @@ export interface RepositorySnapshot {
   summary: GitStatusSummary;
 }
 
-export interface BranchSummary {
-  currentBranch: string;
-  localCount: number;
-  remoteCount: number;
-  ahead: number;
-  behind: number;
-}
-
-export interface WorkspaceSummary {
-  worktreeCount: number;
-  submoduleCount: number;
-  behindSubmoduleCount: number;
-}
-
 export interface GitStatusFile {
   path: string;
   status: string;
@@ -399,6 +385,7 @@ export interface Submodule {
   behind: number;
   ahead: number;
   hasChanges: boolean;
+  checkout: SubmoduleForeachStatus;
 }
 
 export interface SubmoduleForeachStatus {

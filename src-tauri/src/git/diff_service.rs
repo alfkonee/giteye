@@ -125,6 +125,9 @@ fn run_bounded_diff(
     allowed_exit_codes: &[i32],
 ) -> Result<BoundedDiff, AppError> {
     let mut child = GitCli::command()
+        // Porcelain diff can run its own index refresh after rendering a
+        // stat-only change. Disable it for these patch reads as well.
+        .args(["--no-optional-locks", "-c", "diff.autoRefreshIndex=false"])
         .args(args)
         .current_dir(repo_path)
         .stdout(Stdio::piped())
@@ -560,6 +563,35 @@ mod tests {
             args,
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+
+    #[test]
+    fn status_and_worktree_diff_do_not_rewrite_the_index_they_observe() {
+        let temp = TestDir::new("read-only-index");
+        git(&temp.path, &["init", "-b", "main"]);
+        let file = temp.path.join("note.txt");
+        fs::write(&file, "unchanged").unwrap();
+        git(&temp.path, &["add", "note.txt"]);
+        let index = temp.path.join(".git/index");
+        let staged = fs::read(&index).unwrap();
+
+        // Same contents, deliberately different stat data: ordinary Git
+        // status/diff may rewrite the index even though no changes exist.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(1_600_000_000))
+            .unwrap();
+        let status = GitCli::run(&temp.path, &["status", "--porcelain"]).unwrap();
+        assert_eq!(status.trim_end(), "A  note.txt");
+        assert_eq!(fs::read(&index).unwrap(), staged);
+        assert!(get_file_diff(&temp.path, "note.txt", false).unwrap().diff_text.is_empty());
+        assert_eq!(fs::read(&index).unwrap(), staged);
+
+        fs::write(&file, "changed").unwrap();
+        GitCli::run(&temp.path, &["add", "note.txt"]).unwrap();
+        assert_eq!(GitCli::run(&temp.path, &["show", ":note.txt"]).unwrap(), "changed");
     }
 
     #[test]

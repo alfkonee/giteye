@@ -72,8 +72,8 @@ export function Sidebar() {
     null,
   );
   const [prBranch, setPrBranch] = useState<Branch | null>(null);
-  const [worktreePathsExpanded, toggleWorktreePaths] = useSidebarSection("worktree-paths");
-  const [submodulePathsExpanded, toggleSubmodulePaths] = useSidebarSection("submodule-paths");
+  const [worktreePathsExpanded, toggleWorktreePaths] = useSidebarSection("worktree-paths", false);
+  const [submodulePathsExpanded, toggleSubmodulePaths] = useSidebarSection("submodule-paths", false);
   const [localBranchesExpanded, toggleLocalBranches] = useSidebarSection("local-branches");
   const [remoteBranchesExpanded, toggleRemoteBranches] = useSidebarSection("remote-branches", false);
   const [showAllLocalBranches, setShowAllLocalBranches] = useState(false);
@@ -111,14 +111,8 @@ export function Sidebar() {
   const { data: snapshot } = useQuery(
     gitQueries.repositorySnapshot(activeRepoPath),
   );
-  const { data: branchSummary } = useQuery(
-    gitQueries.branchSummary(activeRepoPath),
-  );
-  const { data: workspaceSummary } = useQuery(
-    gitQueries.workspaceSummary(activeRepoPath),
-  );
-
-  const shouldLoadBranches = Boolean(activeRepoPath);
+  const sidebarHidden = isNarrowViewport ? !narrowSidebarOpen : sidebarCollapsed;
+  const shouldLoadBranches = !sidebarHidden;
   const shouldLoadGithub = isCollaborationView(activeView);
 
   const branchesQuery = useQuery(
@@ -148,9 +142,9 @@ export function Sidebar() {
   const githubOverviewQuery = useQuery(
     gitQueries.githubOverview(activeRepoPath, shouldLoadGithub),
   );
-  const worktreesQuery = useQuery(gitQueries.worktrees(activeRepoPath, false));
+  const worktreesQuery = useQuery(gitQueries.worktrees(activeRepoPath, !sidebarHidden && worktreePathsExpanded));
   const submodulesQuery = useQuery(
-    gitQueries.submodules(activeRepoPath, false),
+    gitQueries.submodules(activeRepoPath, !sidebarHidden && submodulePathsExpanded),
   );
 
   const remotesQuery = useQuery(
@@ -215,9 +209,8 @@ export function Sidebar() {
     hasCollaborationData || isCollaborationView(activeView);
   const viewCounts: Partial<Record<ViewType, number | undefined>> = {
     changes: hasConflicts ? conflictCount : statusFileCount,
-    worktrees: worktreesQuery.data?.length ?? workspaceSummary?.worktreeCount,
-    submodules:
-      submodulesQuery.data?.length ?? workspaceSummary?.submoduleCount,
+    worktrees: worktreesQuery.data?.length,
+    submodules: submodulesQuery.data?.length,
     remotes: remotesQuery.data?.length,
     stashes: stashesQuery.data?.length,
     tags: tagsQuery.data?.length,
@@ -225,19 +218,19 @@ export function Sidebar() {
     "review-studio": pullRequestCount,
   };
   const viewCountBadges: Partial<Record<ViewType, SidebarCountBadge[]>> = {
-    branches: branchSummary
+    branches: branchesQuery.data
       ? [
         {
           key: "local",
           icon: <GitBranch className="h-2.5 w-2.5" />,
-          value: branchSummary.localCount,
-          title: `${branchSummary.localCount} local branches`,
+          value: localBranches.length,
+          title: `${localBranches.length} local branches`,
         },
         {
           key: "remote",
           icon: <Globe className="h-2.5 w-2.5" />,
-          value: branchSummary.remoteCount,
-          title: `${branchSummary.remoteCount} remote branches`,
+          value: remoteBranches.length,
+          title: `${remoteBranches.length} remote branches`,
         },
       ]
       : undefined,
@@ -380,9 +373,6 @@ export function Sidebar() {
     );
   };
 
-  const sidebarHidden = isNarrowViewport
-    ? !narrowSidebarOpen
-    : sidebarCollapsed;
   if (sidebarHidden) {
     return (
       <div className="giteye-sidebar-rail flex min-h-0 shrink-0 flex-col items-center !border-[var(--menu-line)] !bg-[var(--menu-surface)] text-[var(--menu-text)]">
@@ -462,7 +452,7 @@ export function Sidebar() {
 
         <SidebarSection
           title="Local branches"
-          count={branchSummary?.localCount}
+          count={branchesQuery.data ? localBranches.length : undefined}
           expanded={localBranchesExpanded}
           onToggle={toggleLocalBranches}
         />
@@ -527,7 +517,7 @@ export function Sidebar() {
 
         <SidebarSection
           title="Worktree paths"
-          count={worktreesQuery.data?.length ?? workspaceSummary?.worktreeCount}
+          count={worktreesQuery.data?.length}
           expanded={worktreePathsExpanded}
           onToggle={toggleWorktreePaths}
         />
@@ -560,9 +550,7 @@ export function Sidebar() {
 
         <SidebarSection
           title="Submodule paths"
-          count={
-            submodulesQuery.data?.length ?? workspaceSummary?.submoduleCount
-          }
+          count={submodulesQuery.data?.length}
           expanded={submodulePathsExpanded}
           onToggle={toggleSubmodulePaths}
         />

@@ -19,9 +19,7 @@ export function useInitRepository() {
 }
 
 export function useCloneRepository() {
-  const setActiveRepoPath = useAppStore((s) => s.setActiveRepoPath);
-  const queryClient = useQueryClient();
-  return useMutation(gitMutations.cloneRepository(queryClient, setActiveRepoPath));
+  return useMutation(gitMutations.cloneRepository());
 }
 
 export function useRecentRepositories() {

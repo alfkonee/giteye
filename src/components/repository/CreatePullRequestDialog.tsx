@@ -19,7 +19,6 @@ export function CreatePullRequestDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { data: aiConfig } = useQuery(gitQueries.aiConfig());
   const [base, setBase] = useState("");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -29,6 +28,7 @@ export function CreatePullRequestDialog({
   const pullRequests = pullRequestsQuery.data ?? [];
   const canCreate = pullRequestsQuery.isSuccess && !pullRequestsQuery.isFetching
     && pullRequests.length === 0 && isCurrentSelection;
+  const { data: aiConfig } = useQuery({ ...gitQueries.aiConfig(), enabled: canCreate });
 
   const suggestMutation = useMutation({
     mutationFn: async () => {

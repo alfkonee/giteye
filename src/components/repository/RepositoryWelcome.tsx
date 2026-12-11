@@ -79,6 +79,9 @@ function groupRelatedRepositories<T extends RepositoryCard>(repositories: T[]) {
   return grouped;
 }
 
+// Each repository needs both a snapshot and a remote list for hub insights.
+const INSIGHT_BATCH_SIZE = 2;
+
 export function RepositoryWelcome() {
   const [path, setPath] = useState("");
   const [repoSearch, setRepoSearch] = useState("");
@@ -88,25 +91,40 @@ export function RepositoryWelcome() {
   const [showOpenPanel, setShowOpenPanel] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [showAllFavorites, setShowAllFavorites] = useState(false);
+  const [insightsOpen, setInsightsOpen] = useState(false);
+  const [insightLimit, setInsightLimit] = useState(INSIGHT_BATCH_SIZE);
   const [online, setOnline] = useState(() => navigator.onLine);
   const queryClient = useQueryClient();
   const dialog = useAppDialog();
   const setActiveRepoPath = useAppStore((s) => s.setActiveRepoPath);
   const activeRepoPath = useAppStore((s) => s.activeRepoPath);
   const route = useAppStore((s) => s.route);
+  const globalView = route.area === "global" ? route.view : "repo-hub";
+  const onHub = globalView === "repo-hub";
+  const showInsights = onHub && insightsOpen;
   const openRepoPaths = useAppStore((s) => s.openRepoPaths);
   const operationTranscript = useNoticeStore((s) => s.operationTranscript);
   const openMutation = useMutation(gitMutations.openRepository(queryClient, setActiveRepoPath));
   const initMutation = useMutation(gitMutations.initRepository(queryClient, setActiveRepoPath));
-  const cloneMutation = useMutation(gitMutations.cloneRepository(queryClient, setActiveRepoPath));
-  const { data: recents, isLoading: recentsLoading } = useQuery(gitQueries.recentRepositories());
-  const { data: favorites, isLoading: favoritesLoading } = useQuery(gitQueries.favoriteRepositories());
+  const cloneMutation = useMutation(gitMutations.cloneRepository());
+  const { data: recents, isLoading: recentsLoading } = useQuery({ ...gitQueries.recentRepositories(), enabled: onHub });
+  const { data: favorites, isLoading: favoritesLoading } = useQuery({ ...gitQueries.favoriteRepositories(), enabled: onHub });
   const favoriteMutation = useMutation(gitMutations.setRepositoryFavorite(queryClient));
   const removeRecentMutation = useMutation(gitMutations.removeRecentRepository(queryClient));
   const { data: activeRepoInfo } = useQuery(gitQueries.repositoryInfo(activeRepoPath));
-  const { data: toolchain } = useQuery(gitQueries.toolchainStatus());
-  const openRepoInfos = useQueries({ queries: openRepoPaths.map((repoPath) => gitQueries.repositoryInfo(repoPath)) });
-  const openRemotes = useQueries({ queries: openRepoPaths.map((repoPath) => gitQueries.remotes(repoPath)) });
+  const { data: toolchain } = useQuery({ ...gitQueries.toolchainStatus(), enabled: onHub });
+  const insightPaths = showInsights ? openRepoPaths.slice(0, insightLimit) : [];
+  const openRepoInfos = useQueries({ queries: insightPaths.map((repoPath) => gitQueries.repositoryInfo(repoPath)) });
+  const openRemotes = useQueries({ queries: insightPaths.map((repoPath) => gitQueries.remotes(repoPath)) });
+  const batchSettled = openRepoInfos.every((query) => !query.isPending && !query.isFetching)
+    && openRemotes.every((query) => !query.isPending && !query.isFetching);
+  useEffect(() => {
+    if (!showInsights) setInsightLimit(INSIGHT_BATCH_SIZE);
+    else if (batchSettled && insightLimit < openRepoPaths.length) {
+      setInsightLimit(insightLimit + INSIGHT_BATCH_SIZE);
+    }
+  }, [batchSettled, insightLimit, openRepoPaths.length, showInsights]);
+  const allPathsRequested = insightPaths.length === openRepoPaths.length;
   const hubScrollerRef = useRef<HTMLDivElement | null>(null);
   const [showAllRecents, setShowAllRecents] = useState(false);
   const toggleShowAllRecents = () => {
@@ -146,8 +164,8 @@ export function RepositoryWelcome() {
   const uncommittedCount = openRepoInfos.filter((result) => result.data && result.data.isClean === false).length;
   const totalRemotes = openRemotes.reduce((sum, result) => sum + (result.data?.length ?? 0), 0);
   const activityPaths = useMemo(
-    () => (recents ?? []).filter((repo) => !repo.isStale).slice(0, 10).map((repo) => repo.path),
-    [recents],
+    () => showInsights ? (recents ?? []).filter((repo) => !repo.isStale).slice(0, 10).map((repo) => repo.path) : [],
+    [recents, showInsights],
   );
   const { data: hubActivity } = useQuery(gitQueries.hubActivity(activityPaths));
   const commitsThisWeek = (hubActivity ?? []).reduce((sum, entry) => sum + entry.commitsThisWeek, 0);
@@ -215,7 +233,6 @@ export function RepositoryWelcome() {
 
   const actionPending = openMutation.isPending || initMutation.isPending || cloneMutation.isPending;
   const actionError = openMutation.error ?? initMutation.error ?? cloneMutation.error;
-  const globalView = route.area === "global" ? route.view : "repo-hub";
 
   useEffect(() => {
     if (globalView !== "repo-hub") return;
@@ -475,10 +492,10 @@ export function RepositoryWelcome() {
                         <span className="h-2 w-2 rounded-full border-2 border-[var(--color-success)]" />
                         {openRepoPaths.length} Active
                       </span>
-                      <span className="flex items-center gap-1.5">
+                      {showInsights && <span className="flex items-center gap-1.5">
                         <span className="h-2 w-2 rounded-full border-2 border-[var(--color-star)]" />
-                        {uncommittedCount} Uncommitted
-                      </span>
+                        {allPathsRequested && openRepoInfos.every((result) => result.isSuccess) ? uncommittedCount : "—"} Uncommitted
+                      </span>}
                     </span>
                   </div>
                   <div className="giteye-card divide-y divide-[var(--color-border-muted)]">
@@ -535,6 +552,16 @@ export function RepositoryWelcome() {
                       </span>
                     </span>
                   </div>
+                  {!showInsights && (
+                    <button type="button" className="giteye-stat-card text-left" aria-expanded={false}
+                      onClick={() => setInsightsOpen(true)}>
+                      <History className="h-4 w-4 shrink-0 text-[var(--color-accent)]" />
+                      <span><strong className="block text-[13px]">Show repository insights</strong>
+                        <span className="text-[11px] text-[var(--color-text-muted)]">Check uncommitted work, remotes, and weekly activity</span>
+                      </span>
+                    </button>
+                  )}
+                  {showInsights && <>
                   <div className="giteye-stat-card">
                     <span className="giteye-icon-tile">
                       <GitFork className="h-4 w-4" />
@@ -542,7 +569,7 @@ export function RepositoryWelcome() {
                     <span className="min-w-0">
                       <span className="block text-[13px] font-semibold text-[var(--color-text-primary)]">Active Remotes</span>
                       <span className="giteye-mono block truncate text-[11px] text-[var(--color-text-muted)]">
-                        {totalRemotes} Total Connections
+                        {allPathsRequested && openRemotes.every((result) => result.isSuccess) ? totalRemotes : "—"} Total Connections
                       </span>
                     </span>
                   </div>
@@ -553,11 +580,13 @@ export function RepositoryWelcome() {
                     <span className="min-w-0">
                       <span className="block text-[13px] font-semibold text-[var(--color-text-primary)]">Commit Activity</span>
                       <span className="giteye-mono block truncate text-[11px] text-[var(--color-text-muted)]">
-                        {commitsThisWeek} commits this week
+                        {activityPaths.length && !hubActivity ? "—" : commitsThisWeek} commits this week
                       </span>
                     </span>
                   </div>
+                  </>}
                 </div>
+                {showInsights && <button type="button" aria-expanded={true} className="giteye-link self-end" onClick={() => setInsightsOpen(false)}>Hide repository insights</button>}
                 </>}
               </div>
             )}

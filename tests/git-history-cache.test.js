@@ -110,3 +110,31 @@ test("worktree-only changes retain cached histories and resolved refs", async ()
     client.clear();
   }
 });
+
+test("one filesystem burst refreshes shared and reason-specific consumers once", async () => {
+  const client = new QueryClient();
+  const checks = [
+    gitQueries.repositorySnapshot(repoPath),
+    gitQueries.stashes(repoPath),
+    gitQueries.fileDiff(repoPath, "dirty.txt", false),
+    gitQueries.refHistory(repoPath, "main", 100),
+    gitQueries.githubOverview(repoPath),
+    gitQueries.rerereStatus(repoPath),
+  ];
+  const calls = [];
+  const stop = checks.map((options) => {
+    client.setQueryData(options.queryKey, "before");
+    return new QueryObserver(client, {
+      ...options, staleTime: Infinity,
+      queryFn: async () => { calls.push(options.queryKey); return "after"; },
+    }).subscribe(() => {});
+  });
+  try {
+    await invalidateGitStateByReason(client, repoPath, ["refs", "worktree", "remote", "rebase", "refs"]);
+    expect(calls).toHaveLength(checks.length);
+    for (const options of checks) expect(client.getQueryData(options.queryKey)).toBe("after");
+  } finally {
+    stop.forEach((unsubscribe) => unsubscribe());
+    client.clear();
+  }
+});

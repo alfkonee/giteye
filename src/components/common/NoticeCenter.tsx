@@ -38,8 +38,11 @@ export function NoticeCenter() {
   const setTranscriptOpen = useNoticeStore((state) => state.setTranscriptOpen);
   const clearOperationTranscript = useNoticeStore((state) => state.clearOperationTranscript);
   const [now, setNow] = useState(() => Date.now());
+  const expiringOpenStatus = useNoticeStore((state) => state.repositoryOpenStatus?.expiresAt != null);
+  const clockNeeded = transcriptOpen || notices.length > 0 || expiringOpenStatus;
 
   useEffect(() => {
+    if (!clockNeeded) return;
     const interval = window.setInterval(() => {
       const current = Date.now();
       setNow(current);
@@ -47,7 +50,7 @@ export function NoticeCenter() {
     }, 1_000);
 
     return () => window.clearInterval(interval);
-  }, [pruneExpired]);
+  }, [pruneExpired, clockNeeded]);
 
   const visibleNotices = useMemo(
     () => notices.filter((notice) => notice.status === "pending" || notice.expiresAt === null || notice.expiresAt > now),

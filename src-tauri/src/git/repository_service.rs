@@ -13,9 +13,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::process::Command;
-use std::sync::{LazyLock, Mutex};
-use std::thread;
-use std::time::UNIX_EPOCH;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Instant, UNIX_EPOCH};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct SnapshotFingerprint {
@@ -29,9 +28,9 @@ struct SnapshotFingerprint {
     worktree_sequence: u64,
 }
 
-#[derive(Clone)]
 struct SnapshotCacheEntry {
     fingerprint: SnapshotFingerprint,
+    completed_at: Instant,
     snapshot: RepositorySnapshot,
 }
 
@@ -47,7 +46,8 @@ struct WorkspaceSummaryCacheEntry {
     summary: WorkspaceSummary,
 }
 
-static SNAPSHOT_CACHE: LazyLock<Mutex<HashMap<String, SnapshotCacheEntry>>> =
+type SnapshotSlot = Arc<Mutex<Option<SnapshotCacheEntry>>>;
+static SNAPSHOT_CACHE: LazyLock<Mutex<HashMap<String, SnapshotSlot>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static WORKTREE_SEQUENCES: LazyLock<Mutex<HashMap<String, u64>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -56,26 +56,78 @@ static BRANCH_SUMMARY_CACHE: LazyLock<Mutex<HashMap<String, BranchSummaryCacheEn
 static WORKSPACE_SUMMARY_CACHE: LazyLock<Mutex<HashMap<String, WorkspaceSummaryCacheEntry>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-pub fn get_repository_snapshot(path: &Path) -> Result<RepositorySnapshot, AppError> {
-    let repo_key = canonical_repo_key(path);
-    let fingerprint = snapshot_fingerprint(path, &repo_key)?;
+/// No watcher covered an inactive repository. In particular, unstaged and
+/// untracked changes made while it was closed need not change any Git metadata.
+pub fn open_repository_snapshot(path: &Path) -> Result<RepositorySnapshot, AppError> {
+    let path = path
+        .canonicalize()
+        .map_err(|error| AppError::InvalidPath(format!("{}: {error}", path.display())))?;
+    if !path.is_dir() {
+        return Err(AppError::InvalidPath(format!(
+            "{}: expected a repository directory",
+            path.display()
+        )));
+    }
+    let root = GitCli::run(&path, &["rev-parse", "--show-toplevel"])?;
+    let root = Path::new(root.trim_end_matches(['\r', '\n']))
+        .canonicalize()
+        .map_err(|error| AppError::InvalidPath(error.to_string()))?;
+    note_repository_change(&root, RepoStateReason::Worktree);
+    get_repository_snapshot(&root)
+}
 
+pub fn get_repository_snapshot(path: &Path) -> Result<RepositorySnapshot, AppError> {
+    read_repository_snapshot(path, None)
+}
+
+/// An explicit refresh can observe ordinary file edits that do not touch the
+/// index, refs, or any watched path. Concurrent requests share a completed
+/// read, but a later explicit request must run status again.
+pub fn refresh_repository_snapshot(path: &Path) -> Result<RepositorySnapshot, AppError> {
+    read_repository_snapshot(path, Some(Instant::now()))
+}
+
+fn read_repository_snapshot(
+    path: &Path,
+    refresh_after: Option<Instant>,
+) -> Result<RepositorySnapshot, AppError> {
     // A dirty file inside a submodule does not update the parent repository's
     // refs or index, so the cheap fingerprint below can look unchanged while
     // `git status` would now report the submodule path as modified. Avoid stale
     // clean snapshots for repos that have submodules.
-    let cacheable = !path.join(".gitmodules").is_file();
-
-    if cacheable {
-        if let Some(snapshot) = cached_snapshot(&repo_key, &fingerprint)? {
-            return Ok(snapshot);
-        }
+    if path.join(".gitmodules").is_file() {
+        return build_repository_snapshot(path);
     }
-
+    let repo_key = canonical_repo_key(path);
+    // Serialize cache misses for this repository only. Invalidation removes
+    // the slot, so an old in-flight read cannot repopulate a newer generation.
+    let slot = {
+        let mut slots = SNAPSHOT_CACHE
+            .lock()
+            .map_err(|error| AppError::IoError(error.to_string()))?;
+        slots.get(&repo_key).cloned().unwrap_or_else(|| {
+            let slot = SnapshotSlot::default();
+            slots.insert(repo_key.clone(), Arc::clone(&slot));
+            slot
+        })
+    };
+    let mut cached = slot
+        .lock()
+        .map_err(|error| AppError::IoError(error.to_string()))?;
+    let fingerprint = snapshot_fingerprint(path, &repo_key)?;
+    if let Some(entry) = cached.as_ref().filter(|entry| {
+        entry.fingerprint == fingerprint
+            && refresh_after.is_none_or(|time| entry.completed_at >= time)
+    }) {
+        return Ok(entry.snapshot.clone());
+    }
     let snapshot = build_repository_snapshot(path)?;
-    if cacheable {
-        store_snapshot(repo_key, fingerprint, snapshot.clone())?;
-    }
+    mark_node_fresh(&repo_key, RepoStateNode::Snapshot, format!("{fingerprint:?}"));
+    *cached = Some(SnapshotCacheEntry {
+        fingerprint,
+        completed_at: Instant::now(),
+        snapshot: snapshot.clone(),
+    });
     Ok(snapshot)
 }
 fn build_repository_snapshot(path: &Path) -> Result<RepositorySnapshot, AppError> {
@@ -170,19 +222,26 @@ fn build_repository_snapshot(path: &Path) -> Result<RepositorySnapshot, AppError
 }
 
 fn detect_submodule_parent(path: &Path) -> Option<RepositoryParent> {
+    // Ask Git (its index is authoritative) only if a containing worktree
+    // could own this path. This includes old-form submodules with a .git dir.
+    let root = path.canonicalize().ok()?;
+    if !git_layout_overridden()
+        && !root
+            .ancestors()
+            .skip(1)
+            .any(|dir| dir.join(".git").exists())
+    {
+        return None;
+    }
     let parent_output =
         GitCli::run(path, &["rev-parse", "--show-superproject-working-tree"]).ok()?;
-    let parent_path = PathBuf::from(parent_output.trim());
+    let parent_path = PathBuf::from(parent_output.trim_end_matches(['\r', '\n']));
     if parent_path.as_os_str().is_empty() {
         return None;
     }
 
     let parent_path = parent_path.canonicalize().ok().unwrap_or(parent_path);
-    let repo_path = path
-        .canonicalize()
-        .ok()
-        .unwrap_or_else(|| path.to_path_buf());
-    let submodule_path = repo_path
+    let submodule_path = root
         .strip_prefix(&parent_path)
         .ok()
         .filter(|relative| !relative.as_os_str().is_empty())
@@ -203,37 +262,66 @@ fn detect_submodule_parent(path: &Path) -> Option<RepositoryParent> {
     })
 }
 
-pub fn detect_repository_parent(path: &Path) -> Option<RepositoryParent> {
-    if let Some(parent) = detect_submodule_parent(path) {
-        return Some(parent);
+/// Metadata displayed in the repository picker. Read conventional and linked
+/// worktrees directly; keep Git discovery for legacy nested paths and unusual
+/// layouts. Never run status or enumerate a worktree to render a picker row.
+pub fn repository_list_metadata(path: &Path) -> (Option<String>, Option<RepositoryParent>) {
+    if !path.is_dir() {
+        return (None, None);
     }
+    let Ok((git_dir, common_dir)) = repository_git_dirs(path) else {
+        return (None, None);
+    };
+    let head_path = git_dir.join("HEAD");
+    let head = if head_path.is_symlink() || common_dir.join("reftable").exists() {
+        None
+    } else {
+        fs::read_to_string(head_path).ok()
+    };
+    let branch = match head.as_deref().map(str::trim_end) {
+        Some(reference)
+            if reference.starts_with("ref: refs/heads/")
+                && !reference.split(['/', '\\']).any(|part| part == "..") =>
+        {
+            let reference = &reference["ref: ".len()..];
+            // A branch can itself be symbolic. Git follows the whole chain.
+            if fs::read_to_string(common_dir.join(reference))
+                .is_ok_and(|target| target.starts_with("ref: "))
+            {
+                symbolic_branch(path)
+            } else {
+                Some(reference["refs/heads/".len()..].to_string())
+            }
+        }
+        Some(oid)
+            if matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            None
+        }
+        _ => symbolic_branch(path),
+    };
+    let parent = detect_submodule_parent(path).or_else(|| {
+        // A linked worktree has a per-worktree Git directory and a separate
+        // common directory. A standalone --separate-git-dir is not a worktree.
+        if git_dir == common_dir {
+            return None;
+        }
+        let parent_path = common_dir.parent()?;
+        Some(RepositoryParent {
+            name: GitCli::repo_name_from_path(parent_path),
+            path: parent_path.to_string_lossy().into_owned(),
+            submodule_path: GitCli::repo_name_from_path(path),
+            relationship_kind: "worktree".to_string(),
+        })
+    });
+    (branch, parent)
+}
 
-    if GitCli::run(path, &["rev-parse", "--is-bare-repository"])
-        .ok()?
-        .trim()
-        == "true"
-    {
-        return None;
-    }
-
-    let common_dir = GitCli::run(
-        path,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )
-    .ok()?;
-    let common_dir = PathBuf::from(common_dir.trim()).canonicalize().ok()?;
-    let parent_path = common_dir.parent()?.canonicalize().ok()?;
-    let repo_path = path.canonicalize().ok()?;
-    if parent_path == repo_path {
-        return None;
-    }
-
-    Some(RepositoryParent {
-        name: GitCli::repo_name_from_path(&parent_path),
-        path: parent_path.to_string_lossy().to_string(),
-        submodule_path: GitCli::repo_name_from_path(path),
-        relationship_kind: "worktree".to_string(),
-    })
+fn symbolic_branch(path: &Path) -> Option<String> {
+    GitCli::run(path, &["symbolic-ref", "--short", "HEAD"])
+        .ok()
+        .map(|value| value.trim_end().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 pub fn get_repository_info(path: &Path) -> Result<RepositoryInfo, AppError> {
@@ -249,9 +337,26 @@ pub fn get_branch_summary(path: &Path) -> Result<BranchSummary, AppError> {
     }
 
     let snapshot = get_repository_snapshot(path)?;
-    let branches = crate::git::branch_service::list_branches(path)?;
-    let local_count = branches.iter().filter(|branch| !branch.is_remote).count() as u32;
-    let remote_count = branches.iter().filter(|branch| branch.is_remote).count() as u32;
+    // Counts need ref names and symbolic targets, not commit data, tracking
+    // walks, or the reflog of every local branch.
+    let refs = GitCli::run(
+        path,
+        &[
+            "for-each-ref",
+            "--format=%(refname)%00%(symref)",
+            "refs/heads",
+            "refs/remotes",
+        ],
+    )?;
+    let mut local_count = 0;
+    let mut remote_count = 0;
+    for (name, target) in refs.lines().filter_map(|line| line.split_once('\0')) {
+        if name.starts_with("refs/heads/") {
+            local_count += 1;
+        } else if !(name.ends_with("/HEAD") && !target.is_empty()) {
+            remote_count += 1;
+        }
+    }
 
     let summary = BranchSummary {
         current_branch: snapshot.repository_info.current_branch,
@@ -285,7 +390,7 @@ pub fn get_workspace_summary(path: &Path) -> Result<WorkspaceSummary, AppError> 
     Ok(summary)
 }
 
-pub fn init_repository(path: &Path) -> Result<RepositoryInfo, AppError> {
+pub fn init_repository(path: &Path) -> Result<RepositorySnapshot, AppError> {
     std::fs::create_dir_all(path).map_err(|e| AppError::IoError(e.to_string()))?;
     let output = GitCli::command()
         .args(["init", "-b", "main"])
@@ -304,7 +409,8 @@ pub fn init_repository(path: &Path) -> Result<RepositoryInfo, AppError> {
         return Err(AppError::GitError(stderr.trim().to_string()));
     }
 
-    get_repository_info(path)
+    note_repository_change(path, RepoStateReason::Worktree);
+    get_repository_snapshot(path)
 }
 
 #[allow(dead_code)]
@@ -336,20 +442,6 @@ pub fn clone_repository(url: &str, destination: &Path) -> Result<RepositoryInfo,
     get_repository_info(destination)
 }
 
-pub fn warm_repository_context(path: PathBuf, include_github: bool) {
-    thread::spawn(move || {
-        let _ = get_branch_summary(&path);
-        let _ = get_workspace_summary(&path);
-        if include_github {
-            let _ = crate::git::github_service::get_repository_github_overview(&path);
-        }
-    });
-}
-
-pub fn prime_repository_context_with_budget(path: PathBuf, include_github: bool) {
-    warm_repository_context(path, include_github);
-}
-
 pub fn note_repository_change(path: &Path, reason: RepoStateReason) {
     let repo_key = canonical_repo_key(path);
     let plan = mark_repository_change(&repo_key, reason);
@@ -362,7 +454,7 @@ pub fn note_repository_change(path: &Path, reason: RepoStateReason) {
     }
 
     if plan.affects(RepoStateNode::Snapshot) {
-        if let Ok(mut cache) = snapshot_cache().lock() {
+        if let Ok(mut cache) = SNAPSHOT_CACHE.lock() {
             cache.remove(&repo_key);
         }
     }
@@ -376,39 +468,6 @@ pub fn note_repository_change(path: &Path, reason: RepoStateReason) {
             cache.remove(&repo_key);
         }
     }
-}
-
-fn cached_snapshot(
-    repo_key: &str,
-    fingerprint: &SnapshotFingerprint,
-) -> Result<Option<RepositorySnapshot>, AppError> {
-    let cache = snapshot_cache()
-        .lock()
-        .map_err(|error| AppError::IoError(error.to_string()))?;
-    Ok(cache
-        .get(repo_key)
-        .filter(|entry| entry.fingerprint == *fingerprint)
-        .map(|entry| entry.snapshot.clone()))
-}
-
-fn store_snapshot(
-    repo_key: String,
-    fingerprint: SnapshotFingerprint,
-    snapshot: RepositorySnapshot,
-) -> Result<(), AppError> {
-    let mut cache = snapshot_cache()
-        .lock()
-        .map_err(|error| AppError::IoError(error.to_string()))?;
-    let graph_fingerprint = format!("{fingerprint:?}");
-    cache.insert(
-        repo_key.clone(),
-        SnapshotCacheEntry {
-            fingerprint,
-            snapshot,
-        },
-    );
-    mark_node_fresh(&repo_key, RepoStateNode::Snapshot, graph_fingerprint);
-    Ok(())
 }
 
 fn cached_branch_summary(
@@ -489,16 +548,12 @@ fn workspace_summary_cache() -> &'static Mutex<HashMap<String, WorkspaceSummaryC
     &WORKSPACE_SUMMARY_CACHE
 }
 
-fn snapshot_cache() -> &'static Mutex<HashMap<String, SnapshotCacheEntry>> {
-    &SNAPSHOT_CACHE
-}
-
 fn worktree_sequences() -> &'static Mutex<HashMap<String, u64>> {
     &WORKTREE_SEQUENCES
 }
 
 fn snapshot_fingerprint(path: &Path, repo_key: &str) -> Result<SnapshotFingerprint, AppError> {
-    let git_dir = absolute_git_dir(path)?;
+    let (git_dir, common_dir) = repository_git_dirs(path)?;
     let head_path = git_dir.join("HEAD");
     let head_contents = fs::read_to_string(&head_path)
         .ok()
@@ -509,7 +564,7 @@ fn snapshot_fingerprint(path: &Path, repo_key: &str) -> Result<SnapshotFingerpri
         .map(str::to_string);
     let current_ref_mtime = current_ref
         .as_ref()
-        .and_then(|reference| file_mtime(&git_dir.join(reference)));
+        .and_then(|reference| file_mtime(&common_dir.join(reference)));
 
     Ok(SnapshotFingerprint {
         head_contents,
@@ -518,7 +573,7 @@ fn snapshot_fingerprint(path: &Path, repo_key: &str) -> Result<SnapshotFingerpri
         current_ref_mtime,
         index_mtime: file_mtime(&git_dir.join("index")),
         fetch_head_mtime: file_mtime(&git_dir.join("FETCH_HEAD")),
-        packed_refs_mtime: file_mtime(&git_dir.join("packed-refs")),
+        packed_refs_mtime: file_mtime(&common_dir.join("packed-refs")),
         worktree_sequence: repo_worktree_sequence(repo_key),
     })
 }
@@ -531,9 +586,59 @@ fn repo_worktree_sequence(repo_key: &str) -> u64 {
         .unwrap_or(0)
 }
 
-fn absolute_git_dir(path: &Path) -> Result<PathBuf, AppError> {
-    GitCli::run(path, &["rev-parse", "--absolute-git-dir"])
-        .map(|output| PathBuf::from(output.trim()))
+fn git_layout_overridden() -> bool {
+    ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+}
+
+pub(crate) fn repository_git_dirs(path: &Path) -> Result<(PathBuf, PathBuf), AppError> {
+    if !git_layout_overridden() {
+        let dot_git = path.join(".git");
+        let git_dir = if dot_git.is_dir() {
+            dot_git.canonicalize().ok()
+        } else {
+            fs::read_to_string(&dot_git).ok().and_then(|file| {
+                let target = file
+                    .trim_end_matches(['\r', '\n'])
+                    .strip_prefix("gitdir: ")?;
+                path.join(target).canonicalize().ok()
+            })
+        };
+        if let Some(git_dir) = git_dir {
+            match fs::read_to_string(git_dir.join("commondir")) {
+                Ok(file) => {
+                    let common_dir = git_dir.join(file.trim_end_matches(['\r', '\n']));
+                    if let Ok(common_dir) = common_dir.canonicalize() {
+                        return Ok((git_dir, common_dir));
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok((git_dir.clone(), git_dir));
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    // Let the configured Git resolve bare repositories, paths inside a
+    // worktree, environment overrides, and nonstandard layouts.
+    let output = GitCli::run(
+        path,
+        &["rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir"],
+    )?;
+    let mut paths = output.lines();
+    if let (Some(git_dir), Some(common_dir), None) = (paths.next(), paths.next(), paths.next()) {
+        return Ok((PathBuf::from(git_dir), PathBuf::from(common_dir)));
+    }
+    // Git paths can contain newlines; don't guess at their boundary.
+    let resolve = |flag| {
+        GitCli::run(path, &["rev-parse", "--path-format=absolute", flag])
+            .map(|out| PathBuf::from(out.trim_end_matches(['\r', '\n'])))
+    };
+    Ok((
+        resolve("--absolute-git-dir")?,
+        resolve("--git-common-dir")?,
+    ))
 }
 
 fn canonical_repo_key(path: &Path) -> String {
@@ -739,7 +844,9 @@ mod tests {
         let temp = TestDir::new("init");
         let repo_path = temp.path.join("new-repo");
 
-        let info = init_repository(&repo_path).expect("init repository");
+        let info = init_repository(&repo_path)
+            .expect("init repository")
+            .repository_info;
 
         assert_eq!(info.name, "new-repo");
         assert_eq!(info.path, repo_path.to_string_lossy());
@@ -944,6 +1051,109 @@ mod tests {
         assert_eq!((partial.staged, partial.unstaged), (true, true));
         assert_eq!(snapshot.summary.staged_count, 2);
         assert_eq!(snapshot.summary.unstaged_count, 2);
+    }
+
+    #[test]
+    fn reopen_reads_changes_missed_while_closed_with_two_git_commands() {
+        let temp = TestDir::new("reopen-snapshot");
+        create_source_repo(&temp.path);
+        let nested = temp.path.join("nested");
+        fs::create_dir(&nested).expect("create nested directory");
+        let before = GitCli::command_count();
+        let first = open_repository_snapshot(&nested).expect("open nested directory");
+        assert!(first.repository_info.is_clean);
+        assert_eq!(first.repository_info.path, canonical_repo_key(&temp.path));
+        assert_eq!(GitCli::command_count() - before, 2); // resolve root + status
+        let _ = get_repository_snapshot(&temp.path).expect("cached snapshot");
+        assert_eq!(GitCli::command_count() - before, 2);
+
+        fs::write(temp.path.join("README.md"), "edited while closed\n").expect("edit file");
+        let reopened = open_repository_snapshot(&temp.path).expect("reopen");
+        assert_eq!(reopened.summary.unstaged_count, 1);
+        assert_eq!(GitCli::command_count() - before, 4);
+    }
+
+    #[test]
+    fn picker_tracks_branch_changes_and_linked_worktrees_without_processes() {
+        let temp = TestDir::new("picker-metadata");
+        let main = temp.path.join("main");
+        let linked = temp.path.join("linked");
+        fs::create_dir(&main).expect("create main directory");
+        create_source_repo(&main);
+        git(
+            &main,
+            &[
+                "worktree", "add", "-b", "topic/nested",
+                linked.to_str().expect("linked worktree path"),
+            ],
+        );
+        let before = GitCli::command_count();
+        let (branch, parent) = repository_list_metadata(&main);
+        assert_eq!(branch.as_deref(), Some("main"));
+        assert!(parent.is_none());
+        let (branch, parent) = repository_list_metadata(&linked);
+        assert_eq!(branch.as_deref(), Some("topic/nested"));
+        assert_eq!(
+            parent.expect("worktree parent").path,
+            canonical_repo_key(&main)
+        );
+        git(&linked, &["checkout", "--detach"]);
+        assert!(repository_list_metadata(&linked).0.is_none());
+        assert_eq!(GitCli::command_count(), before);
+    }
+
+    #[test]
+    fn explicit_refresh_reads_unwatched_edits_once_and_updates_cached_status() {
+        let temp = TestDir::new("explicit-refresh");
+        create_source_repo(&temp.path);
+        let _ = open_repository_snapshot(&temp.path).expect("open");
+        fs::write(temp.path.join("README.md"), "external edit\n").expect("edit file");
+        let before = GitCli::command_count();
+        let fresh = refresh_repository_snapshot(&temp.path).expect("refresh");
+        assert_eq!(fresh.summary.unstaged_count, 1);
+        let cached = get_repository_snapshot(&temp.path).expect("cached status");
+        assert_eq!(cached.summary.unstaged_count, 1);
+        assert_eq!(GitCli::command_count() - before, 1);
+    }
+
+    #[test]
+    fn concurrent_snapshot_queries_share_one_status_after_invalidation() {
+        let temp = TestDir::new("snapshot-concurrent");
+        create_source_repo(&temp.path);
+        assert!(get_repository_snapshot(&temp.path).unwrap().repository_info.is_clean);
+        fs::write(temp.path.join("new.txt"), "new\n").expect("write file");
+        note_repository_change(&temp.path, RepoStateReason::Worktree);
+        let ready = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            let requests: Vec<_> = (0..4)
+                .map(|_| scope.spawn(|| {
+                    ready.wait();
+                    let before = GitCli::command_count();
+                    let snapshot = get_repository_snapshot(&temp.path).expect("snapshot");
+                    assert_eq!(snapshot.summary.untracked_count, 1);
+                    GitCli::command_count() - before
+                }))
+                .collect();
+            let commands: usize = requests.into_iter().map(|r| r.join().unwrap()).sum();
+            assert_eq!(commands, 1);
+        });
+    }
+
+    #[test]
+    fn branch_summary_counts_real_remote_head_branches_without_enriching_refs() {
+        let temp = TestDir::new("summary-count");
+        create_source_repo(&temp.path);
+        git(&temp.path, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(
+            &temp.path,
+            &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"],
+        );
+        git(&temp.path, &["update-ref", "refs/remotes/mirror/HEAD", "HEAD"]);
+        let _ = get_repository_snapshot(&temp.path).expect("snapshot");
+        let before = GitCli::command_count();
+        let summary = get_branch_summary(&temp.path).expect("summary");
+        assert_eq!((summary.local_count, summary.remote_count), (1, 2));
+        assert_eq!(GitCli::command_count() - before, 1);
     }
 
     #[test]

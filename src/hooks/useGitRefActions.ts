@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { gitMutations, gitQueries } from "../lib/git-data";
 import { formatAppError } from "../lib/app-error";
 import { formatDryRunPreview } from "../lib/git-preview";
@@ -19,7 +19,6 @@ function previewLines(lines: string[]) {
 export function useGitRefActions() {
   const repoPath = useAppStore((state) => state.activeRepoPath);
   const queryClient = useQueryClient();
-  const remotes = useQuery(gitQueries.remotes(repoPath));
   const createTagMutation = useMutation(gitMutations.createTag(queryClient, repoPath));
   const createStashMutation = useMutation(gitMutations.createStash(queryClient, repoPath));
   const applyMutation = useMutation(gitMutations.applyStash(queryClient, repoPath));
@@ -62,7 +61,7 @@ export function useGitRefActions() {
   };
 
   const chooseRemote = async (label: string) => {
-    const configured = remotes.data ?? await queryClient.fetchQuery(gitQueries.remotes(repoPath));
+    const configured = await queryClient.fetchQuery(gitQueries.remotes(repoPath));
     if (!configured.length) {
       await appDialog.alert("Add a remote before using this action.", "No remote configured");
       return null;

@@ -24,20 +24,6 @@ function BackgroundPullRequestLoader() {
   return null;
 }
 
-function BackgroundWorkspaceLoader() {
-  const activeRepoPath = useAppStore((state) => state.activeRepoPath);
-  // Metadata changes are watched. Working files in linked worktrees and
-  // submodules are not: refresh their local status at a bounded cadence.
-  useQuery({
-    ...gitQueries.worktrees(activeRepoPath),
-    refetchInterval: 30_000,
-  });
-  useQuery({
-    ...gitQueries.submodules(activeRepoPath),
-    refetchInterval: (query) => query.state.data?.length ? 30_000 : false,
-  });
-  return null;
-}
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
     () =>
@@ -59,7 +45,6 @@ export function Providers({ children }: { children: ReactNode }) {
         <RepositoryLaunchListener />
         <CliSetupOffer />
         <BackgroundPullRequestLoader />
-        <BackgroundWorkspaceLoader />
         <GitStateWatcher />
         <GitJobEventListener />
         <InterruptedJobRecovery />

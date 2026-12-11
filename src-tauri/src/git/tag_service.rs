@@ -18,17 +18,20 @@ pub fn list_tags(repo_path: &Path) -> Result<Vec<GitTag>, AppError> {
 
     // Each formatted record ends with NUL + Git's record newline. The
     // annotated message itself may contain any number of ordinary newlines.
-    let mut tags: Vec<GitTag> = output
-        .split("\0\n")
-        .filter(|record| !record.is_empty())
-        .filter_map(parse_tag_line)
-        .collect();
-    // for-each-ref peels one layer; handle annotated tags of annotated tags.
-    for tag in tags.iter_mut().filter(|tag| tag.annotated && tag.commit_hash.is_empty()) {
-        let reference = format!("refs/tags/{}", tag.name);
-        if let Ok(commit) = history_service::resolve_commit(repo_path, &reference) {
-            tag.short_hash = commit.chars().take(7).collect();
-            tag.commit_hash = commit;
+    let mut tags = Vec::new();
+    let mut nested = Vec::new();
+    let mut nested_indices = Vec::new();
+    for (tag, nested_oid) in output.split("\0\n").filter_map(parse_tag_line) {
+        if let Some(oid) = nested_oid {
+            nested.push(oid);
+            nested_indices.push(tags.len());
+        }
+        tags.push(tag);
+    }
+    for (index, commit) in nested_indices.into_iter().zip(history_service::peel_nested_tags(repo_path, &nested)?) {
+        if let Some(commit) = commit {
+            tags[index].short_hash = commit[..7].to_string();
+            tags[index].commit_hash = commit;
         }
     }
     Ok(tags)
@@ -206,11 +209,11 @@ fn non_empty_lines(output: &str) -> Vec<String> {
         .collect()
 }
 
-fn parse_tag_line(line: &str) -> Option<GitTag> {
+fn parse_tag_line(line: &str) -> Option<(GitTag, Option<&str>)> {
     let mut parts = line.split('\0');
     let name = parts.next()?.to_string();
-    let object_hash = parts.next()?.to_string();
-    let object_short_hash = parts.next()?.to_string();
+    let object_hash = parts.next()?;
+    let object_short_hash = parts.next()?;
     let peeled_hash = parts.next().unwrap_or_default();
     let peeled_short_hash = parts.next().unwrap_or_default();
     let subject = parts
@@ -237,14 +240,14 @@ fn parse_tag_line(line: &str) -> Option<GitTag> {
         None
     };
     let (commit_hash, short_hash) = if !annotated && object_type == "commit" {
-        (object_hash, object_short_hash)
+        (object_hash.to_string(), object_short_hash.to_string())
     } else if annotated && peeled_type == "commit" {
         (peeled_hash.to_string(), peeled_short_hash.to_string())
     } else {
         (String::new(), String::new())
     };
 
-    Some(GitTag {
+    Some((GitTag {
         name,
         commit_hash,
         short_hash,
@@ -253,7 +256,7 @@ fn parse_tag_line(line: &str) -> Option<GitTag> {
         tagger,
         timestamp,
         annotated,
-    })
+    }, (peeled_type == "tag").then_some(object_hash)))
 }
 
 #[cfg(test)]
@@ -308,7 +311,7 @@ mod tests {
 
     #[test]
     fn parses_lightweight_tag() {
-        let tag = parse_tag_line("v1.0\0abcdef123\0abcdef1\0\0\0release commit\0\0\0commit\0")
+        let (tag, _) = parse_tag_line("v1.0\0abcdef123\0abcdef1\0\0\0release commit\0\0\0commit\0")
             .expect("tag");
 
         assert_eq!(tag.name, "v1.0");
@@ -320,7 +323,7 @@ mod tests {
 
     #[test]
     fn parses_annotated_tag_target() {
-        let tag = parse_tag_line(
+        let (tag, _) = parse_tag_line(
             "v2.0\0tagobject\0tagobj\0commit123\0commit1\0release notes\0Ada Lovelace\02026-06-13T20:00:00+00:00\0tag\0commit",
         )
         .expect("tag");
@@ -367,6 +370,25 @@ mod tests {
         let other = tags.iter().find(|tag| tag.name == "other").unwrap();
         assert!(other.annotation.as_deref().unwrap().contains("Other release"));
         assert_eq!(tags.iter().find(|tag| tag.name == "lightweight").unwrap().annotation, None);
+    }
+
+    #[test]
+    fn nested_tags_peel_in_bulk_without_turning_blobs_into_commits() {
+        let repo = TestRepo::new("nested");
+        run_git(&repo.path, &["tag", "-a", "-m", "inner", "inner"]);
+        let blob = GitCli::run(&repo.path, &["rev-parse", "HEAD:tracked.txt"]).unwrap();
+        run_git(&repo.path, &["tag", "-a", "-m", "blob", "blob", blob.trim()]);
+        for (outer, inner) in [("outer-a", "inner"), ("outer-b", "inner"), ("outer-blob", "blob")] {
+            run_git(&repo.path, &["tag", "-a", "-m", outer, outer, inner]);
+        }
+        let head = GitCli::run(&repo.path, &["rev-parse", "HEAD"]).unwrap();
+        let before = GitCli::command_count();
+        let tags = list_tags(&repo.path).unwrap();
+        assert!(GitCli::command_count() - before <= 2);
+        for name in ["outer-a", "outer-b"] {
+            assert_eq!(tags.iter().find(|t| t.name == name).unwrap().commit_hash, head.trim());
+        }
+        assert!(tags.iter().find(|t| t.name == "outer-blob").unwrap().commit_hash.is_empty());
     }
 
     #[test]
