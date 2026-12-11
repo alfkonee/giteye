@@ -3,11 +3,11 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Download, FolderOpen, GitBranch, HardDrive, RefreshCw, ShieldCheck } from "lucide-react";
 import { gitApi } from "../../lib/tauri-api";
+import { gitKeys, gitQueries } from "../../lib/git-data";
 import { formatAppError } from "../../lib/app-error";
 import type { ToolchainStatus } from "../../types/app";
 import { AppChrome } from "../layout/AppChrome";
 
-export const TOOLCHAIN_QUERY_KEY = ["toolchain-status"] as const;
 const LFS_DISMISS_KEY = "giteye:lfs-onboarding-dismissed";
 
 export function ToolchainGate({ children }: { children: React.ReactNode }) {
@@ -15,8 +15,7 @@ export function ToolchainGate({ children }: { children: React.ReactNode }) {
     () => window.localStorage.getItem(LFS_DISMISS_KEY) === "true",
   );
   const statusQuery = useQuery({
-    queryKey: TOOLCHAIN_QUERY_KEY,
-    queryFn: gitApi.getToolchainStatus,
+    ...gitQueries.toolchainStatus(),
     retry: false,
     staleTime: 30_000,
   });
@@ -59,8 +58,7 @@ export function ToolchainGate({ children }: { children: React.ReactNode }) {
 
 export function ToolchainSettings() {
   const statusQuery = useQuery({
-    queryKey: TOOLCHAIN_QUERY_KEY,
-    queryFn: gitApi.getToolchainStatus,
+    ...gitQueries.toolchainStatus(),
     retry: false,
   });
   if (statusQuery.isLoading) return <div role="status" className="flex items-center gap-2 p-[var(--space-page)] text-xs text-[var(--color-text-muted)]"><RefreshCw className="h-3.5 w-3.5 animate-spin" />Checking Git tools…</div>;
@@ -78,7 +76,7 @@ function ToolchainSetup({ status, onboarding = false, onDeferLfs }: { status: To
   const [version, setVersion] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const updateStatus = (nextStatus: ToolchainStatus, nextMessage?: string) => {
-    queryClient.setQueryData(TOOLCHAIN_QUERY_KEY, nextStatus);
+    queryClient.setQueryData(gitKeys.toolchainStatus(), nextStatus);
     setMessage(nextMessage ?? null);
   };
   const cancelInstall = useMutation({

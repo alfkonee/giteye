@@ -18,6 +18,10 @@ pub struct GitCli;
 
 static GIT_EXECUTABLE: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
 static TOOL_PATH: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
+#[cfg(test)]
+thread_local! {
+    static COMMAND_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 fn configured_git_executable() -> &'static RwLock<Option<PathBuf>> {
     GIT_EXECUTABLE.get_or_init(|| RwLock::new(None))
@@ -28,7 +32,14 @@ fn configured_tool_path() -> &'static RwLock<Option<PathBuf>> {
 }
 
 impl GitCli {
+    #[cfg(test)]
+    pub fn command_count() -> usize {
+        COMMAND_COUNT.with(std::cell::Cell::get)
+    }
+
     pub fn command() -> Command {
+        #[cfg(test)]
+        COMMAND_COUNT.with(|count| count.set(count.get() + 1));
         let executable = configured_git_executable()
             .read()
             .ok()
@@ -96,9 +107,19 @@ impl GitCli {
         Ok(())
     }
 
+    fn command_with_args(args: &[&str]) -> Command {
+        let mut command = Self::command();
+        // These observations can otherwise refresh the index's stat cache and
+        // wake every watcher of the repository they just finished reading.
+        if matches!(args, ["status" | "diff", ..] | ["submodule", "status", ..]) {
+            command.arg("--no-optional-locks");
+        }
+        command.args(args);
+        command
+    }
+
     pub fn run(repo_path: &Path, args: &[&str]) -> Result<String, AppError> {
-        let output = Self::command()
-            .args(args)
+        let output = Self::command_with_args(args)
             .current_dir(repo_path)
             .output()
             .map_err(|e| {
@@ -122,8 +143,7 @@ impl GitCli {
         args: &[&str],
         allowed_exit_codes: &[i32],
     ) -> Result<(i32, String), AppError> {
-        let output = Self::command()
-            .args(args)
+        let output = Self::command_with_args(args)
             .current_dir(repo_path)
             .output()
             .map_err(|e| {
@@ -147,8 +167,7 @@ impl GitCli {
     }
 
     pub fn run_with_status(repo_path: &Path, args: &[&str]) -> Result<GitCliOutput, AppError> {
-        let output = Self::command()
-            .args(args)
+        let output = Self::command_with_args(args)
             .current_dir(repo_path)
             .output()
             .map_err(|e| {
@@ -235,20 +254,19 @@ impl GitCli {
                 }
             })?;
 
-        {
-            use std::io::Write;
-            let child_stdin = child
-                .stdin
-                .as_mut()
-                .ok_or_else(|| AppError::IoError("Failed to open git stdin".to_string()))?;
-            child_stdin
-                .write_all(stdin.as_bytes())
-                .map_err(|e| AppError::IoError(e.to_string()))?;
+        // Batch readers (e.g. cat-file) can fill stdout before consuming
+        // all input. Drain both output pipes concurrently with the writer.
+        use std::io::Write;
+        let mut child_stdin = child.stdin.take().expect("piped git stdin");
+        let (output, written) = thread::scope(|scope| {
+            let writer = scope.spawn(move || child_stdin.write_all(stdin.as_bytes()));
+            let output = child.wait_with_output();
+            (output, writer.join().expect("git stdin writer panicked"))
+        });
+        let output = output.map_err(|e| AppError::IoError(e.to_string()))?;
+        if output.status.success() {
+            written.map_err(|e| AppError::IoError(e.to_string()))?;
         }
-
-        let output = child
-            .wait_with_output()
-            .map_err(|e| AppError::IoError(e.to_string()))?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);

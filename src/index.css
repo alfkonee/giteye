@@ -1351,6 +1351,10 @@ a {
   text-transform: none;
 }
 
+.giteye-secondary-nav[role="tablist"] > button[role="tab"] {
+  justify-content: flex-start;
+}
+
 .giteye-secondary-nav button:hover:not(:disabled) {
   background: var(--menu-hover);
 }

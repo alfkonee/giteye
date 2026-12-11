@@ -73,7 +73,6 @@ pub fn run_with_launch(initial_launch: Option<launch::LaunchIntent>) {
             commands::repository::get_repository_snapshot,
             commands::repository::get_branch_summary,
             commands::repository::get_workspace_summary,
-            commands::repository::warm_repository_context,
             commands::repository::list_recent_repositories,
             commands::repository::list_favorite_repositories,
             commands::repository::set_repository_favorite,

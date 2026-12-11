@@ -5,7 +5,8 @@ use crate::models::{
     LocalBranchPruneResult,
 };
 use std::collections::HashSet;
-use std::path::Path;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
 
 pub fn list_branches(repo_path: &Path) -> Result<Vec<Branch>, AppError> {
     let output = GitCli::run(
@@ -17,7 +18,7 @@ pub fn list_branches(repo_path: &Path) -> Result<Vec<Branch>, AppError> {
         ],
     )?;
 
-    let logs_dir = branch_reflogs_dir(repo_path);
+    let mut logs_dir = None;
 
     let branches: Vec<Branch> = output
         .lines()
@@ -92,8 +93,9 @@ pub fn list_branches(repo_path: &Path) -> Result<Vec<Branch>, AppError> {
                 None
             } else {
                 logs_dir
+                    .get_or_insert_with(|| branch_reflogs_dir(repo_path))
                     .as_deref()
-                    .and_then(|dir| branch_created_at(dir, short_ref))
+                    .and_then(|dir| branch_created_at(dir, ref_name.strip_prefix("refs/heads/")?))
             };
 
             Some(Branch {
@@ -115,36 +117,23 @@ pub fn list_branches(repo_path: &Path) -> Result<Vec<Branch>, AppError> {
     Ok(branches)
 }
 
-/// Resolves the directory holding reflog files (`git rev-parse --git-path logs`).
-fn branch_reflogs_dir(repo_path: &Path) -> Option<String> {
-    let path = GitCli::run(repo_path, &["rev-parse", "--git-path", "logs"]).ok()?;
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let resolved = Path::new(trimmed);
-    Some(
-        if resolved.is_absolute() {
-            resolved.to_path_buf()
-        } else {
-            repo_path.join(resolved)
-        }
-        .to_string_lossy()
-        .to_string(),
-    )
+/// Ask for the shared branch-log path, not the worktree-specific HEAD log directory.
+fn branch_reflogs_dir(repo_path: &Path) -> Option<PathBuf> {
+    let path = GitCli::run(repo_path, &["rev-parse", "--git-path", "logs/refs/heads"]).ok()?;
+    let path = path.trim_end_matches(['\r', '\n']);
+    (!path.is_empty()).then(|| repo_path.join(path))
 }
 
 /// Oldest reflog entry timestamp for a branch, formatted as ISO-8601.
-fn branch_created_at(logs_dir: &str, short_name: &str) -> Option<String> {
-    let file = std::fs::read(format!("{logs_dir}/refs/heads/{short_name}")).ok()?;
-    let first_line = String::from_utf8(file).ok()?.lines().next()?.to_string();
-    // Reflog line: "<old-sha> <new-sha> <ident> <unix-time> <tz>\t<message>"
-    let left = first_line.split('\t').next()?;
-    let tokens: Vec<&str> = left.split_whitespace().collect();
-    if tokens.len() < 2 {
-        return None;
-    }
-    let seconds: i64 = tokens[tokens.len() - 2].parse().ok()?;
+fn branch_created_at(logs_dir: &Path, short_name: &str) -> Option<String> {
+    let file = std::fs::File::open(logs_dir.join(short_name)).ok()?;
+    // Read only the first record. A large or non-UTF-8 reflog message is
+    // unrelated to the ASCII timestamp before its tab.
+    let mut line = Vec::new();
+    BufReader::new(file).read_until(b'\n', &mut line).ok()?;
+    let header = line.split(|byte| *byte == b'\t').next()?;
+    let timestamp = header.rsplit(|byte| *byte == b' ').nth(1)?;
+    let seconds = std::str::from_utf8(timestamp).ok()?.parse().ok()?;
     unix_seconds_to_iso(seconds)
 }
 
@@ -797,6 +786,60 @@ mod tests {
         fs::write(path.join("README.md"), "# source\n").expect("write source file");
         git(path, &["add", "README.md"]);
         git(path, &["commit", "-m", "Initial commit"]);
+    }
+
+    #[test]
+    fn linked_worktree_reads_shared_branch_creation_dates_with_bounded_commands() {
+        let temp = TestDir::new("linked-reflogs");
+        let repo = temp.path.join("repo");
+        create_source_repo(&repo);
+        git(&repo, &["worktree", "add", "-b", "linked", "../linked"]);
+        git(&repo, &["branch", "topic"]);
+        // Ambiguity changes %(refname:short), not the location of the reflog.
+        git(&repo, &["tag", "topic"]);
+        let before = GitCli::command_count();
+        let branches = list_branches(&temp.path.join("linked")).unwrap();
+        assert!(GitCli::command_count() - before <= 2);
+        assert!(branches.iter().find(|b| b.name == "refs/heads/topic").unwrap().created_at.is_some());
+        assert!(branches.iter().any(|b| b.name == "refs/heads/linked" && b.is_current));
+
+        let linked = temp.path.join("linked");
+        git(&linked, &["branch", "--set-upstream-to=main"]);
+        git(&linked, &["commit", "--allow-empty", "-m", "Linked only"]);
+        fs::write(linked.join("untracked"), "change").unwrap();
+        let before = GitCli::command_count();
+        let worktrees = crate::git::worktree_service::list_worktrees(&linked).unwrap();
+        assert!(GitCli::command_count() - before <= 4);
+        let current = worktrees.iter().find(|w| w.is_current).unwrap();
+        assert_eq!((current.modified_files, current.ahead, current.behind), (1, 1, 0));
+    }
+
+    #[test]
+    fn submodule_list_batches_parent_reads_and_skips_uninitialized_checkouts() {
+        let temp = TestDir::new("submodule-topology");
+        let repo = temp.path.join("parent");
+        let child = temp.path.join("child");
+        create_source_repo(&repo);
+        create_source_repo(&child);
+        git(&repo, &["-c", "protocol.file.allow=always", "submodule", "add", "../child", "lib/one checkout"]);
+        let oid = git(&child, &["rev-parse", "HEAD"]);
+        git(&repo, &["config", "-f", ".gitmodules", "submodule.two.path", "lib/two"]);
+        git(&repo, &["config", "-f", ".gitmodules", "submodule.two.url", "../child"]);
+        git(&repo, &["update-index", "--add", "--cacheinfo", "160000", &oid, "lib/two"]);
+        git(&repo, &["add", ".gitmodules"]);
+        git(&repo, &["commit", "-m", "Register modules"]);
+        fs::write(repo.join("lib/one checkout/untracked"), "dirty").unwrap();
+
+        let before = GitCli::command_count();
+        let modules = crate::git::submodule_service::list_submodules(&repo).unwrap();
+        assert!(GitCli::command_count() - before <= 5);
+        let active = modules.iter().find(|m| m.path == "lib/one checkout").unwrap();
+        assert_eq!(active.checkout.modified_files, 1);
+        assert_eq!(active.checkout.status, "Modified");
+        assert_eq!(active.pinned_commit.as_deref(), Some(oid.as_str()));
+        let inactive = modules.iter().find(|m| m.path == "lib/two").unwrap();
+        assert!(!inactive.checkout.initialized);
+        assert_eq!(inactive.checkout.status, "Uninitialized");
     }
 
     fn dirty_worktree(path: &Path) {

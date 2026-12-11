@@ -15,6 +15,7 @@ pub struct Submodule {
     pub behind: u32,
     pub ahead: u32,
     pub has_changes: bool,
+    pub checkout: SubmoduleForeachStatus,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

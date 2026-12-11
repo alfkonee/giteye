@@ -52,29 +52,26 @@ fn get_multi_root_commit_history(
         repo_path,
         &[
             "for-each-ref",
-            "--format=%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00%(refname)",
+            "--format=%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)",
             "refs/heads", "refs/remotes", "refs/tags",
         ],
     )?;
+    let mut nested = Vec::new();
     for line in refs.lines() {
         let mut fields = line.split('\0');
         let oid = fields.next().unwrap_or_default();
         let kind = fields.next().unwrap_or_default();
         let peeled = fields.next().unwrap_or_default();
         let peeled_kind = fields.next().unwrap_or_default();
-        let name = fields.next().unwrap_or_default();
         if kind == "commit" {
             roots.push(oid.to_string());
         } else if peeled_kind == "commit" {
             roots.push(peeled.to_string());
         } else if peeled_kind == "tag" {
-            // Nested annotated tags need recursive peeling; ordinary tags
-            // share the batched ref walk instead of spawning Git per tag.
-            if let Ok(commit) = history_service::resolve_commit(repo_path, name) {
-                roots.push(commit);
-            }
+            nested.push(oid);
         }
     }
+    roots.extend(history_service::peel_nested_tags(repo_path, &nested)?.into_iter().flatten());
     roots.extend(stash_service::list_stashes(repo_path)?.into_iter().map(|stash| stash.base_commit_hash));
     roots.sort_unstable();
     roots.dedup();
@@ -82,12 +79,11 @@ fn get_multi_root_commit_history(
         return Ok(Vec::new());
     }
 
-    let mut args = vec![
-        "log", "--date-order", "--decorate=short", "--max-count", &limit_str,
+    // Keep the same sorted root order without exceeding Windows' command-line limit.
+    let output = GitCli::run_with_input(repo_path, &[
+        "log", "--stdin", "--date-order", "--decorate=short", "--max-count", &limit_str,
         "--format=%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%D%x00%P",
-    ];
-    args.extend(roots.iter().map(String::as_str));
-    let output = GitCli::run(repo_path, &args)?;
+    ], &roots.join("\n"))?;
     Ok(parse_commit_log(&output))
 }
 
@@ -686,12 +682,17 @@ mod tests {
         git(&temp.path, &["add", "README.md"]);
         git(&temp.path, &["commit", "-m", "Tagged-only work"]);
         git(&temp.path, &["tag", "-a", "-m", "Release note", "release"]);
+        for name in ["release-outer-a", "release-outer-b", "release-outer-c"] {
+            git(&temp.path, &["tag", "-a", "-m", "Nested release", name, "release"]);
+        }
         let blob = GitCli::run(&temp.path, &["rev-parse", "HEAD:README.md"]).unwrap();
         git(&temp.path, &["tag", "blob-tag", blob.trim()]);
         git(&temp.path, &["checkout", "main"]);
         git(&temp.path, &["branch", "-D", "ephemeral"]);
 
+        let before = GitCli::command_count();
         let commits = get_commit_history(&temp.path, Some(10), None).unwrap();
+        assert!(GitCli::command_count() - before <= 5);
         let tagged = commits.iter().find(|commit| commit.message == "Tagged-only work").unwrap();
         assert!(tagged.refs.iter().any(|name| name == "tag: release"), "{:?}", tagged.refs);
         assert_eq!(commits.len(), 2);

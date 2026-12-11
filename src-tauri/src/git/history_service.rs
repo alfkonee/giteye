@@ -257,6 +257,21 @@ fn parse_reflog_entry(line: &str) -> Option<ReflogEntry> {
     })
 }
 
+/// for-each-ref peels just one tag layer. Resolve only nested tags, by
+/// immutable object ID, without spawning a process for each ref.
+pub(super) fn peel_nested_tags(repo_path: &Path, oids: &[&str]) -> Result<Vec<Option<String>>, AppError> {
+    if oids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut input = String::new();
+    for oid in oids {
+        input.push_str(oid);
+        input.push_str("^{}\n");
+    }
+    let output = GitCli::run_with_input(repo_path, &["cat-file", "--batch-check=%(objecttype) %(objectname)"], &input)?;
+    Ok(output.lines().map(|line| line.strip_prefix("commit ").map(str::to_owned)).collect())
+}
+
 fn verify_commit(repo_path: &Path, rev: &str) -> Result<(), AppError> {
     resolve_commit(repo_path, rev).map(|_| ())
 }

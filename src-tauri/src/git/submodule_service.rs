@@ -1,5 +1,6 @@
 use crate::errors::AppError;
 use crate::git::cli::GitCli;
+use crate::git::worktree_service::{checkout_status, CheckoutStatus};
 use crate::models::submodule::{Submodule, SubmoduleForeachStatus, SubmoduleStatus};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -35,45 +36,36 @@ pub fn list_submodules(repo_path: &Path) -> Result<Vec<Submodule>, AppError> {
         .iter()
         .map(|status| (status.path.as_str(), status))
         .collect();
+    let mut parent = parent_states(repo_path, &configs)?;
 
     configs
         .into_iter()
         .map(|config| {
             let status_line = status_by_path.get(config.path.as_str()).copied();
-            let pinned_commit = pinned_commit(repo_path, &config.path)?
-                .or_else(|| status_line.and_then(|status| status.commit.clone()));
+            let parent = parent.remove(&config.path).unwrap_or_default();
+            let pinned_commit = parent.pinned.or_else(|| status_line.and_then(|s| s.commit.clone()));
             let is_initialized = status_line
                 .map(|status| status.marker != '-')
                 .unwrap_or_else(|| repo_path.join(&config.path).join(".git").exists());
-            let current_commit = if is_initialized {
-                current_commit(repo_path, &config.path)?
-            } else {
-                None
-            };
-            let (behind, ahead) = if is_initialized {
-                ahead_behind(repo_path, &config.path)?
-            } else {
-                (0, 0)
-            };
+            let checkout = checkout_details(
+                repo_path,
+                config.path.clone(),
+                status_line.map(|line| line.marker).unwrap_or(if is_initialized { ' ' } else { '-' }),
+            )?;
+            let behind = checkout.behind;
+            let ahead = checkout.ahead;
             let nested_prefix = format!("{}/", config.path);
             let is_recursive = status_lines
                 .iter()
                 .any(|status| status.path.starts_with(&nested_prefix));
-            let (parent_has_changes, parent_has_conflict) =
-                parent_status_for_path(repo_path, &config.path)?;
-            let has_changes = parent_has_changes
-                || if is_initialized {
-                    submodule_has_changes(repo_path, &config.path)?
-                } else {
-                    false
-                };
+            let has_changes = parent.changed || checkout.modified_files != 0 || checkout.staged_files != 0;
             let status = classify_status(
                 status_line.map(|status| status.marker),
                 pinned_commit.as_deref(),
-                current_commit.as_deref(),
+                checkout.head.as_deref(),
                 behind,
                 has_changes,
-                parent_has_conflict,
+                parent.conflict,
             );
 
             Ok(Submodule {
@@ -82,13 +74,14 @@ pub fn list_submodules(repo_path: &Path) -> Result<Vec<Submodule>, AppError> {
                 url: config.url,
                 branch: config.branch,
                 pinned_commit,
-                current_commit,
+                current_commit: checkout.head.clone(),
                 status,
                 is_initialized,
                 is_recursive,
                 behind,
                 ahead,
                 has_changes,
+                checkout,
             })
         })
         .collect()
@@ -160,52 +153,7 @@ pub fn submodule_foreach_status(
 
     status_lines
         .into_iter()
-        .map(|line| {
-            validate_relative_path(&line.path)?;
-            let initialized = line.marker != '-';
-            let head = if initialized {
-                current_commit(repo_path, &line.path)?
-            } else {
-                None
-            };
-            let branch = if initialized {
-                current_branch(repo_path, &line.path)?
-            } else {
-                None
-            };
-            let detached = initialized && branch.is_none() && head.is_some();
-            let (modified_files, staged_files) = if initialized {
-                submodule_status_counts(repo_path, &line.path)?
-            } else {
-                (0, 0)
-            };
-            let (behind, ahead) = if initialized {
-                ahead_behind(repo_path, &line.path)?
-            } else {
-                (0, 0)
-            };
-            let status = match line.marker {
-                'U' => "Conflict",
-                '-' => "Uninitialized",
-                '+' => "Modified",
-                _ if modified_files > 0 || staged_files > 0 => "Modified",
-                _ => "Clean",
-            }
-            .to_string();
-
-            Ok(SubmoduleForeachStatus {
-                path: line.path,
-                branch,
-                head,
-                status,
-                modified_files,
-                staged_files,
-                ahead,
-                behind,
-                detached,
-                initialized,
-            })
-        })
+        .map(|line| checkout_details(repo_path, line.path, line.marker))
         .collect()
 }
 
@@ -227,14 +175,15 @@ fn read_gitmodules(repo_path: &Path) -> Result<Vec<SubmoduleConfig>, AppError> {
             "config",
             "-f",
             ".gitmodules",
+            "--null",
             "--get-regexp",
             r#"^submodule\..*\.(path|url|branch)$"#,
         ],
     )?;
     let mut by_name: HashMap<String, SubmoduleConfig> = HashMap::new();
 
-    for line in output.lines() {
-        let Some((key, value)) = line.split_once(' ') else {
+    for record in output.split_terminator('\0') {
+        let Some((key, value)) = record.split_once('\n') else {
             continue;
         };
         let Some(rest) = key.strip_prefix("submodule.") else {
@@ -290,146 +239,107 @@ fn parse_status_line(line: &str) -> Option<SubmoduleStatusLine> {
     let mut chars = line.chars();
     let marker = chars.next()?;
     let rest = chars.as_str().trim_start();
-    let mut parts = rest.split_whitespace();
-    let commit = parts
-        .next()
-        .map(|commit| commit.trim_start_matches('-').to_string());
-    let path = parts.next()?.to_string();
+    let (commit, path_and_description) = rest.split_once(' ')?;
+    let path = if matches!(marker, ' ' | '+') && path_and_description.ends_with(')') {
+        path_and_description.rsplit_once(" (").map_or(path_and_description, |(path, _)| path)
+    } else {
+        path_and_description
+    };
     Some(SubmoduleStatusLine {
         marker,
-        commit,
-        path,
+        commit: Some(commit.to_string()),
+        path: path.to_string(),
     })
 }
 
-fn pinned_commit(repo_path: &Path, path: &str) -> Result<Option<String>, AppError> {
-    let output = GitCli::run(repo_path, &["ls-tree", "HEAD", "--", path])?;
-    Ok(output
-        .split_whitespace()
-        .nth(2)
-        .filter(|commit| !commit.is_empty())
-        .map(ToString::to_string))
-}
-
-fn current_commit(repo_path: &Path, path: &str) -> Result<Option<String>, AppError> {
-    match GitCli::run(repo_path, &["-C", path, "rev-parse", "HEAD"]) {
-        Ok(output) => Ok(Some(output.trim().to_string()).filter(|commit| !commit.is_empty())),
-        Err(AppError::GitError(_)) => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-fn current_branch(repo_path: &Path, path: &str) -> Result<Option<String>, AppError> {
-    match GitCli::run(
-        repo_path,
-        &["-C", path, "rev-parse", "--abbrev-ref", "HEAD"],
-    ) {
-        Ok(output) => {
-            let branch = output.trim();
-            Ok((!branch.is_empty() && branch != "HEAD").then(|| branch.to_string()))
+fn checkout_details(repo_path: &Path, path: String, marker: char) -> Result<SubmoduleForeachStatus, AppError> {
+    validate_relative_path(&path)?;
+    let initialized = marker != '-';
+    let checkout = if initialized {
+        match checkout_status(repo_path, &path) {
+            Ok(status) => status,
+            Err(AppError::GitError(_)) => CheckoutStatus::default(),
+            Err(error) => return Err(error),
         }
-        Err(AppError::GitError(_)) => Ok(None),
-        Err(error) => Err(error),
-    }
+    } else {
+        CheckoutStatus::default()
+    };
+    let status = match marker {
+        'U' => "Conflict",
+        '-' => "Uninitialized",
+        '+' => "Modified",
+        _ if checkout.modified != 0 || checkout.staged != 0 => "Modified",
+        _ => "Clean",
+    };
+    Ok(SubmoduleForeachStatus {
+        path,
+        initialized,
+        detached: checkout.head.is_some() && checkout.branch.is_none(),
+        head: checkout.head,
+        branch: checkout.branch,
+        ahead: checkout.ahead,
+        behind: checkout.behind,
+        modified_files: checkout.modified,
+        staged_files: checkout.staged,
+        status: status.to_string(),
+    })
 }
 
-fn ahead_behind(repo_path: &Path, path: &str) -> Result<(u32, u32), AppError> {
-    match GitCli::run(
-        repo_path,
-        &[
-            "-C",
-            path,
-            "rev-list",
-            "--left-right",
-            "--count",
-            "HEAD...@{upstream}",
-        ],
-    ) {
-        Ok(output) => {
-            let mut parts = output.split_whitespace();
-            let ahead = parts
-                .next()
-                .and_then(|value| value.parse::<u32>().ok())
-                .unwrap_or(0);
-            let behind = parts
-                .next()
-                .and_then(|value| value.parse::<u32>().ok())
-                .unwrap_or(0);
-            Ok((behind, ahead))
-        }
-        Err(AppError::GitError(_)) => Ok((0, 0)),
-        Err(error) => Err(error),
-    }
+#[derive(Default)]
+struct ParentState {
+    pinned: Option<String>,
+    changed: bool,
+    conflict: bool,
 }
 
-fn submodule_has_changes(repo_path: &Path, path: &str) -> Result<bool, AppError> {
-    match GitCli::run(
-        repo_path,
-        &["--no-optional-locks", "-C", path, "status", "--porcelain"],
-    ) {
-        Ok(output) => Ok(!output.trim().is_empty()),
-        Err(AppError::GitError(_)) => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-fn submodule_status_counts(repo_path: &Path, path: &str) -> Result<(u32, u32), AppError> {
-    match GitCli::run(
-        repo_path,
-        &[
-            "--no-optional-locks",
-            "-C",
-            path,
-            "status",
-            "--porcelain=v1",
-        ],
-    ) {
-        Ok(output) => {
-            let mut modified = 0;
-            let mut staged = 0;
-            for line in output.lines() {
-                let bytes = line.as_bytes();
-                if bytes.len() < 2 {
-                    continue;
-                }
-                let index = bytes[0];
-                let worktree = bytes[1];
-                if index != b' ' && index != b'?' {
-                    staged += 1;
-                }
-                if worktree != b' ' || index == b'?' {
-                    modified += 1;
-                }
+fn parent_states(repo_path: &Path, configs: &[SubmoduleConfig]) -> Result<HashMap<String, ParentState>, AppError> {
+    let mut states = HashMap::new();
+    let mut remaining = configs;
+    while !remaining.is_empty() {
+        // Use literal paths; bound argv even on Windows, without walking the
+        // entire superproject tree just to read a handful of nested gitlinks.
+        let mut size = 0;
+        let count = remaining.iter().take_while(|config| {
+            size += config.path.len() * 2 + 3;
+            size <= 24_000
+        }).count().max(1);
+        let (batch, rest) = remaining.split_at(count);
+        remaining = rest;
+        let mut args = vec!["--literal-pathspecs", "ls-tree", "-z", "HEAD", "--"];
+        args.extend(batch.iter().map(|config| config.path.as_str()));
+        let output = GitCli::run(repo_path, &args)?;
+        for record in output.split_terminator('\0') {
+            if let Some((metadata, path)) = record.split_once('\t') {
+                let state: &mut ParentState = states.entry(path.to_string()).or_default();
+                state.pinned = metadata.split_whitespace().nth(2).map(str::to_owned);
             }
-            Ok((modified, staged))
         }
-        Err(AppError::GitError(_)) => Ok((0, 0)),
-        Err(error) => Err(error),
+        args.clear();
+        args.extend(["--literal-pathspecs", "--no-optional-locks", "status", "--porcelain=v1", "-z",
+            "--ignore-submodules=none", "--no-renames", "--"]);
+        for config in batch {
+            args.push(&config.path);
+            if !states.contains_key(&config.path) {
+                states.insert(config.path.clone(), ParentState::default());
+            }
+        }
+        let output = GitCli::run(repo_path, &args)?;
+        for record in output.split_terminator('\0') {
+            let Some(path) = record.get(3..) else { continue };
+            // A stale .gitmodules entry may now refer to a regular directory.
+            let mut path = path.trim_end_matches('/');
+            loop {
+                if let Some(state) = states.get_mut(path) {
+                    state.changed = true;
+                    state.conflict |= matches!(&record.as_bytes()[..2], b"DD" | b"AU" | b"UD" | b"UA" | b"DU" | b"AA" | b"UU");
+                    break;
+                }
+                let Some((prefix, _)) = path.rsplit_once('/') else { break };
+                path = prefix;
+            }
+        }
     }
-}
-
-fn parent_status_for_path(repo_path: &Path, path: &str) -> Result<(bool, bool), AppError> {
-    let output = GitCli::run(
-        repo_path,
-        &[
-            "--no-optional-locks",
-            "status",
-            "--porcelain",
-            "--ignore-submodules=none",
-            "--",
-            path,
-        ],
-    )?;
-    let has_changes = !output.trim().is_empty();
-    let has_conflict = output.lines().any(|line| {
-        let status = line.as_bytes();
-        status.len() >= 2
-            && (status[0] == b'U'
-                || status[1] == b'U'
-                || (status[0] == b'A' && status[1] == b'A')
-                || (status[0] == b'D' && status[1] == b'D'))
-    });
-    Ok((has_changes, has_conflict))
+    Ok(states)
 }
 
 fn classify_status(
@@ -511,6 +421,11 @@ mod tests {
         assert_eq!(uninitialized.marker, '-');
         assert_eq!(uninitialized.commit.as_deref(), Some("d4e5f6a"));
         assert_eq!(uninitialized.path, "libs/payments");
+
+        let spaced = parse_status_line("+123 lib/one (debug) build (tags/v1)").unwrap();
+        assert_eq!(spaced.path, "lib/one (debug) build");
+        let uninitialized = parse_status_line("-123 lib/two (test)").unwrap();
+        assert_eq!(uninitialized.path, "lib/two (test)");
     }
 
     #[test]

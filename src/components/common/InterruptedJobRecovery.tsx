@@ -4,7 +4,7 @@ import { AlertTriangle, RotateCcw, XCircle } from "lucide-react";
 import { useAppStore } from "../../stores/app-store";
 import { isTerminalStatus, useJobStore } from "../../stores/job-store";
 import { gitApi } from "../../lib/tauri-api";
-import { gitQueries } from "../../lib/git-data";
+import { gitKeys, gitQueries } from "../../lib/git-data";
 import { formatAppError } from "../../lib/app-error";
 import { Button } from "../ui";
 export function InterruptedJobRecovery() {
@@ -13,17 +13,22 @@ export function InterruptedJobRecovery() {
   const selectJob = useJobStore((state) => state.selectJob);
   const queryClient = useQueryClient();
   const jobsQuery = useQuery({
-    queryKey: ["interrupted-git-jobs", activeRepoPath ?? "all"],
-    queryFn: () => gitApi.listGitJobs(activeRepoPath),
-    refetchInterval: 5_000,
+    ...gitQueries.gitJobs(),
+    // Interrupted records are recovered at process startup. Only a pending
+    // recovery needs reconciliation with the backend's dismissal/success hook.
+    refetchInterval: (query) => query.state.data?.some((job) =>
+      job.status === "interrupted" && (!activeRepoPath || job.repoPath === activeRepoPath),
+    ) ? 5_000 : false,
   });
   const allJobs = jobsQuery.data ?? [];
-  const interruptedJobs = allJobs.filter((job) => job.status === "interrupted");
+  const interruptedJobs = allJobs.filter((job) =>
+    job.status === "interrupted" && (!activeRepoPath || job.repoPath === activeRepoPath),
+  );
   const job = interruptedJobs[0];
-  const recoveryRepoPath = activeRepoPath ?? job?.repoPath ?? null;
+  const recoveryRepoPath = job?.repoPath ?? null;
   const recoveryInProgress = allJobs.some(
     (entry) =>
-      entry.kind.startsWith("recovery.") && !isTerminalStatus(entry.status),
+      entry.repoPath === recoveryRepoPath && entry.kind.startsWith("recovery.") && !isTerminalStatus(entry.status),
   );
   const [abortArmed, setAbortArmed] = useState(false);
   const recoveryQuery = useQuery({
@@ -32,7 +37,7 @@ export function InterruptedJobRecovery() {
     enabled: Boolean(recoveryRepoPath),
   });
   const operationQuery = useQuery(
-    gitQueries.operationSummary(recoveryRepoPath, Boolean(job)),
+    gitQueries.operationSummary(recoveryRepoPath, !activeRepoPath),
   );
   useEffect(() => {
     setAbortArmed(false);
@@ -49,7 +54,7 @@ export function InterruptedJobRecovery() {
     onSuccess: () => {
       setAbortArmed(false);
       void queryClient.invalidateQueries({
-        queryKey: ["interrupted-git-jobs", activeRepoPath ?? "all"],
+        queryKey: gitKeys.gitJobs(null),
       });
       void queryClient.invalidateQueries({
         queryKey: ["git-recovery-state", recoveryRepoPath],
@@ -60,7 +65,7 @@ export function InterruptedJobRecovery() {
     mutationFn: () => gitApi.dismissInterruptedGitJob(job!.jobId),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: ["interrupted-git-jobs", activeRepoPath ?? "all"],
+        queryKey: gitKeys.gitJobs(null),
       });
     },
   });

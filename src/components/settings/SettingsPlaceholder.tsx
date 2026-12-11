@@ -103,12 +103,12 @@ function SettingsContent({
     data: sshStatus,
     isLoading: sshLoading,
     error: sshError,
-  } = useQuery(gitQueries.sshStatus());
+  } = useQuery({ ...gitQueries.sshStatus(), enabled: activeTab === "security" });
   const {
     data: aiConfig,
     isLoading: aiLoading,
     error: aiError,
-  } = useQuery(gitQueries.aiConfig());
+  } = useQuery({ ...gitQueries.aiConfig(), enabled: activeTab === "ai" });
   const saveAiConfig = useMutation(gitMutations.saveAiConfig(queryClient));
   const generateSshKey = useMutation(gitMutations.generateSshKey(queryClient));
   const addSshKeyToAgent = useMutation(
@@ -262,7 +262,7 @@ function SettingsContent({
   const selectedAiProvider =
     aiProviders.find((provider) => provider.id === aiProvider) ??
     aiProviders[0];
-  const aiModelRequest = selectedAiProvider
+  const aiModelRequest = activeTab === "ai" && aiConfig && selectedAiProvider
     ? {
       provider: aiProvider,
       apiKey: aiApiKey.trim() || null,
@@ -287,7 +287,7 @@ function SettingsContent({
     aiProviders[0];
   const mergeModelsQuery = useQuery(
     gitQueries.aiModels(
-      mergeInheritsDefault
+      activeTab !== "ai" || !aiConfig || mergeInheritsDefault
         ? null
         : { provider: mergeProvider, apiKey: mergeApiKey.trim() || null },
       selectedMergeProvider.apiKeySource,

@@ -64,7 +64,7 @@ export function GitWorkspace() {
   );
   const branchesQuery = useQuery(gitQueries.branches(activeRepoPath));
   const operationQuery = useQuery(
-    gitQueries.operationSummary(activeRepoPath, Boolean(activeRepoPath)),
+    gitQueries.operationSummary(activeRepoPath),
   );
   const { data: tags = [] } = useQuery(gitQueries.tags(activeRepoPath));
 
@@ -104,11 +104,6 @@ export function GitWorkspace() {
     setDrawerTab("integrate");
     setPendingAdvancedBranchName(null);
   }, [pendingAdvancedBranchName, setPendingAdvancedBranchName]);
-
-  // Never combine a branch selected in one repository with another repository's path.
-  useEffect(() => {
-    setPrBranch(null);
-  }, [activeRepoPath]);
 
   const openDrawer = (tab: DrawerTab) =>
     setDrawerTab((current) => (current === tab ? null : tab));

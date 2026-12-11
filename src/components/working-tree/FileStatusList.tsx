@@ -116,7 +116,7 @@ export function FileStatusList({ title, files, isLoading, repoPath, staged }: Fi
   const discardFileMutation = useMutation(gitMutations.discardFile(queryClient, repoPath));
   const discardFilesMutation = useMutation(gitMutations.discardFiles(queryClient, repoPath));
   const addIgnoreRulesMutation = useMutation(gitMutations.addIgnoreRules(queryClient, repoPath));
-  const submodulesQuery = useQuery(gitQueries.submodules(repoPath, Boolean(repoPath)));
+  const submodulesQuery = useQuery(gitQueries.submodules(repoPath, contextTarget?.kind === "file"));
   const openSubmodule = useMutation(gitMutations.openSubmodule(repoPath));
   const openRepository = useMutation(gitMutations.openRepository(queryClient, setActiveRepoPath));
   const selectedFilePath = useAppStore((s) => s.selectedFilePath);

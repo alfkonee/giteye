@@ -79,11 +79,12 @@ export function PanelLayout() {
     setDetailDismissed(true);
   }, []);
 
+  const inspectedFile = isChanges && (!narrowWorkspace || !detailDismissed) ? selectedFilePath : null;
   const { data: fileDiff, isLoading: diffLoading, error: diffError } = useQuery(
-    gitQueries.fileDiff(activeRepoPath, isHistory ? null : selectedFilePath, selectedFileStaged)
+    gitQueries.fileDiff(activeRepoPath, inspectedFile, selectedFileStaged)
   );
   const { data: submodules } = useQuery(
-    gitQueries.submodules(activeRepoPath, activeViewDefinition.detailPane && Boolean(activeRepoPath))
+    gitQueries.submodules(activeRepoPath, Boolean(inspectedFile))
   );
   const selectedSubmodule = submodules?.find((submodule) => submodule.path === selectedFilePath) ?? null;
   const openSubmodule = useMutation(gitMutations.openSubmodule(activeRepoPath));
@@ -101,12 +102,12 @@ export function PanelLayout() {
   }, [selectedFilePath]);
 
   const blameRequest =
-    selectedFilePath && fileDetailMode === "blame"
-      ? { filePath: selectedFilePath, limit: 500 }
+    inspectedFile && fileDetailMode === "blame"
+      ? { filePath: inspectedFile, limit: 500 }
       : null;
   const historyRequest =
-    selectedFilePath && fileDetailMode === "history"
-      ? { filePath: selectedFilePath, limit: 100 }
+    inspectedFile && fileDetailMode === "history"
+      ? { filePath: inspectedFile, limit: 100 }
       : null;
   const { data: blameLines, isLoading: blameLoading, error: blameError } = useQuery(
     gitQueries.blameFile(activeRepoPath, blameRequest),
@@ -328,6 +329,7 @@ export function PanelLayout() {
       >
         <Panel id="repository-main" defaultSize={showSplitDetail ? `${100 - desiredDetailSize}%` : "100%"} minSize="30%">
           <div
+            key={activeRepoPath}
             ref={mainRef}
             tabIndex={-1}
             inert={showNarrowDetail}

@@ -193,48 +193,16 @@ fn build_worktree(record: WorktreeRecord, current_path: Option<&Path>) -> Worktr
     let is_current = current_path.map_or(false, |current| same_path(current, worktree_path));
     let updated_at = updated_at(worktree_path);
 
-    if record.is_bare {
-        return Worktree {
-            path: record.path,
-            branch: record.branch,
-            head: record.head,
-            is_current,
-            is_bare: record.is_bare,
-            is_detached: record.is_detached,
-            is_locked: record.is_locked,
-            lock_reason: record.lock_reason,
-            prunable: record.prunable,
-            status: "Bare".to_string(),
-            modified_files: 0,
-            staged_files: 0,
-            ahead: 0,
-            behind: 0,
-            updated_at,
-        };
-    }
-
-    let (status, modified_files, staged_files, ahead, behind) = if record.is_locked {
-        ("Unavailable".to_string(), 0, 0, 0, 0)
+    let (status, details) = if record.is_bare {
+        ("Bare", CheckoutStatus::default())
+    } else if record.is_locked {
+        ("Unavailable", CheckoutStatus::default())
     } else {
-        let (status, modified_files, staged_files) = match status_counts(worktree_path) {
-            Ok((modified, staged)) => {
-                let status = if modified == 0 && staged == 0 {
-                    "Clean"
-                } else {
-                    "Modified"
-                };
-                (status.to_string(), modified, staged)
-            }
-            Err(_) => ("Unavailable".to_string(), 0, 0),
-        };
-
-        let (ahead, behind) = if status == "Unavailable" {
-            (0, 0)
-        } else {
-            ahead_behind(worktree_path).unwrap_or((0, 0))
-        };
-
-        (status, modified_files, staged_files, ahead, behind)
+        match checkout_status(worktree_path, ".") {
+            Ok(details) if details.modified == 0 && details.staged == 0 => ("Clean", details),
+            Ok(details) => ("Modified", details),
+            Err(_) => ("Unavailable", CheckoutStatus::default()),
+        }
     };
 
     Worktree {
@@ -247,54 +215,61 @@ fn build_worktree(record: WorktreeRecord, current_path: Option<&Path>) -> Worktr
         is_locked: record.is_locked,
         lock_reason: record.lock_reason,
         prunable: record.prunable,
-        status,
-        modified_files,
-        staged_files,
-        ahead,
-        behind,
+        status: status.to_string(),
+        modified_files: details.modified,
+        staged_files: details.staged,
+        ahead: details.ahead,
+        behind: details.behind,
         updated_at,
     }
 }
 
-fn status_counts(path: &Path) -> Result<(u32, u32), AppError> {
-    let output = GitCli::run(path, &["--no-optional-locks", "status", "--porcelain=v1"])?;
-    let mut modified = 0;
-    let mut staged = 0;
-
-    for line in output.lines() {
-        let bytes = line.as_bytes();
-        if bytes.len() < 2 {
-            continue;
-        }
-
-        let index = bytes[0];
-        let worktree = bytes[1];
-
-        if index != b' ' && index != b'?' {
-            staged += 1;
-        }
-
-        if worktree != b' ' || index == b'?' {
-            modified += 1;
-        }
-    }
-
-    Ok((modified, staged))
+#[derive(Default)]
+pub(super) struct CheckoutStatus {
+    pub(super) head: Option<String>,
+    pub(super) branch: Option<String>,
+    pub(super) modified: u32,
+    pub(super) staged: u32,
+    pub(super) ahead: u32,
+    pub(super) behind: u32,
 }
 
-fn ahead_behind(path: &Path) -> Result<(u32, u32), AppError> {
-    GitCli::run(
-        path,
-        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-    )?;
+/// One index/worktree scan supplies both file counts and upstream divergence.
+pub(super) fn checkout_status(repo_path: &Path, checkout: &str) -> Result<CheckoutStatus, AppError> {
     let output = GitCli::run(
-        path,
-        &["rev-list", "--left-right", "--count", "HEAD...@{u}"],
+        repo_path,
+        &[
+            "--no-optional-locks", "-C", checkout, "status", "--porcelain=v2",
+            "--branch", "--ahead-behind", "-z",
+        ],
     )?;
-    let mut parts = output.split_whitespace();
-    let ahead = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
-    let behind = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
-    Ok((ahead, behind))
+    Ok(parse_checkout_status(&output))
+}
+
+fn parse_checkout_status(output: &str) -> CheckoutStatus {
+    let mut status = CheckoutStatus::default();
+    let mut records = output.split_terminator('\0');
+    while let Some(record) = records.next() {
+        if let Some(head) = record.strip_prefix("# branch.oid ") {
+            status.head = (head != "(initial)").then(|| head.to_owned());
+        } else if let Some(branch) = record.strip_prefix("# branch.head ") {
+            status.branch = (branch != "(detached)").then(|| branch.to_owned());
+        } else if let Some(ab) = record.strip_prefix("# branch.ab ") {
+            if let Some((ahead, behind)) = ab.split_once(' ') {
+                status.ahead = ahead.trim_start_matches('+').parse().unwrap_or(0);
+                status.behind = behind.trim_start_matches('-').parse().unwrap_or(0);
+            }
+        } else if record.starts_with("? ") {
+            status.modified += 1;
+        } else if let [kind @ (b'1' | b'2' | b'u'), b' ', x, y, b' ', ..] = record.as_bytes() {
+            status.staged += u32::from(*x != b'.');
+            status.modified += u32::from(*y != b'.');
+            if *kind == b'2' {
+                records.next(); // A rename's original path is a separate NUL record.
+            }
+        }
+    }
+    status
 }
 
 fn worktree_path_arg(path: &Path) -> Result<&str, AppError> {
@@ -480,6 +455,20 @@ mod tests {
         assert!(records[1].is_locked);
         assert_eq!(records[1].lock_reason.as_deref(), Some("maintenance"));
         assert!(records[1].prunable);
+    }
+
+    #[test]
+    fn status_counts_renames_conflicts_and_divergence_in_one_scan() {
+        let status = super::parse_checkout_status(concat!(
+            "# branch.oid abc\0# branch.head topic\0# branch.ab +2 -4\0",
+            "2 R. N... 100644 100644 100644 a b R100 new\0? old\nname\0",
+            "u UU N... 100644 100644 100644 100644 a b c conflict\0",
+            "1 .M N... 100644 100644 100644 a a tracked\0? untracked\0"
+        ));
+        assert_eq!(status.head.as_deref(), Some("abc"));
+        assert_eq!(status.branch.as_deref(), Some("topic"));
+        assert_eq!((status.ahead, status.behind), (2, 4));
+        assert_eq!((status.staged, status.modified), (2, 3));
     }
 
     #[test]

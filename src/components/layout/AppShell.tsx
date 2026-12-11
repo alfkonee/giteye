@@ -28,7 +28,7 @@ export function AppShell() {
     gitQueries.repositorySnapshot(activeRepoPath),
   );
   const { data: operation } = useQuery(
-    gitQueries.operationSummary(activeRepoPath),
+    gitQueries.operationSummary(activeRepoPath, true),
   );
   const chrome = useAppChromeSlots();
 

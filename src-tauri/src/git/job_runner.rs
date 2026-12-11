@@ -5,7 +5,6 @@ use crate::models::job::{
 };
 use crate::storage;
 use chrono::Utc;
-use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -15,15 +14,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
 pub const GIT_JOB_EVENT: &str = "giteye://git-job-event";
-const GIT_STATE_CHANGED_EVENT: &str = "git-state-changed";
 const MAX_RETAINED_TERMINAL_JOBS_PER_REPO: usize = 200;
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GitStateChangedPayload {
-    repo_path: String,
-    reason: String,
-}
 
 type CompletionHook = Box<dyn FnOnce() + Send + 'static>;
 type PreflightHook = Box<dyn FnOnce() -> Result<(), AppError> + Send + 'static>;
@@ -239,6 +230,20 @@ impl GitJobRunnerState {
                         })
                 });
 
+            // Even a canceled or failed command may have written refs or the
+            // index. Publish state only after invalidating the native caches.
+            for reason in &request.invalidation_reasons {
+                if let Some(reason) = repo_state_reason(reason) {
+                    repository_service::note_repository_change(Path::new(&request.repo_path), reason);
+                }
+            }
+            if !canceled && result.as_ref().is_ok_and(|output| output.status_code == 0) {
+                if let Some(hook) = request.on_success.take() {
+                    hook();
+                }
+            }
+            crate::watcher::emit_repository_changes(&app, &request.repo_path, &request.invalidation_reasons);
+
             update_job(&jobs, &app, &job_id_for_thread, None, |job| {
                 job.finished_at = Some(Utc::now());
                 match result {
@@ -282,31 +287,6 @@ impl GitJobRunnerState {
 
             if let Ok(mut cancellations) = cancellations.lock() {
                 cancellations.remove(&job_id_for_thread);
-            }
-
-            if let Some(job) = get_job_from(&jobs, &job_id_for_thread) {
-                if !matches!(job.status, GitJobStatus::Canceled) {
-                    for reason in &job.invalidation_reasons {
-                        if let Some(state_reason) = repo_state_reason(reason) {
-                            repository_service::note_repository_change(
-                                Path::new(&job.repo_path),
-                                state_reason,
-                            );
-                            let _ = app.emit(
-                                GIT_STATE_CHANGED_EVENT,
-                                GitStateChangedPayload {
-                                    repo_path: job.repo_path.clone(),
-                                    reason: reason.clone(),
-                                },
-                            );
-                        }
-                    }
-                }
-                if matches!(job.status, GitJobStatus::Succeeded) {
-                    if let Some(hook) = request.on_success {
-                        hook();
-                    }
-                }
             }
 
             trim_retained_jobs(&jobs, &request.repo_path);
@@ -569,13 +549,6 @@ fn persist_recovery_snapshot(app: &AppHandle, jobs: &Arc<Mutex<HashMap<String, G
     if let Err(error) = storage::save_interrupted_git_jobs(app, &recoverable) {
         eprintln!("Warning: could not persist Git job recovery state: {error}");
     }
-}
-
-fn get_job_from(
-    jobs: &Arc<Mutex<HashMap<String, GitJobRecord>>>,
-    job_id: &str,
-) -> Option<GitJobRecord> {
-    jobs.lock().ok().and_then(|jobs| jobs.get(job_id).cloned())
 }
 
 fn trim_retained_jobs(jobs: &Arc<Mutex<HashMap<String, GitJobRecord>>>, repo_path: &str) {

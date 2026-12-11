@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useAppStore } from "../stores/app-store";
@@ -9,65 +9,89 @@ import type {
   GitJobStatus,
   RepositorySnapshot,
 } from "../types/git";
-import { gitKeys, invalidateGitStateByReason } from "./git-data";
+import { gitKeys, gitQueries, invalidateGitStateByReason } from "./git-data";
 import { GIT_JOB_EVENT_NAME, gitApi } from "./tauri-api";
 
 interface GitStateChangedPayload {
   repoPath: string;
-  reason: string;
+  reasons: string[];
 }
 
-type AppStoreWithOpenRepos = {
-  activeRepoPath: string | null;
-  openRepoPaths?: string[];
-};
+// Keep a single registration per path, even across unmount/remount. In
+// particular, an old stop must not overtake a new start for the same tab.
+export class RepositoryWatchRegistration {
+  private desired = new Set<string>();
+  private active = new Set<string>();
+  private busy = new Set<string>();
+
+  constructor(private api: Pick<typeof gitApi, "startRepositoryWatch" | "stopRepositoryWatch">) {}
+
+  setPaths(paths: readonly string[]) {
+    this.desired = new Set(paths);
+    for (const path of this.active) {
+      if (!this.desired.has(path)) void this.reconcile(path);
+    }
+    for (const path of this.desired) {
+      if (!this.active.has(path)) void this.reconcile(path);
+    }
+  }
+
+  private async reconcile(path: string) {
+    if (this.busy.has(path)) return;
+    this.busy.add(path);
+    try {
+      while (this.desired.has(path) !== this.active.has(path)) {
+        if (this.desired.has(path)) {
+          await this.api.startRepositoryWatch(path);
+          this.active.add(path);
+        } else {
+          await this.api.stopRepositoryWatch(path);
+          this.active.delete(path);
+        }
+      }
+    } catch (error) {
+      console.warn(`Could not update repository watch for ${path}`, error);
+    } finally {
+      this.busy.delete(path);
+    }
+  }
+}
+
+const watchRegistration = new RepositoryWatchRegistration(gitApi);
 
 export function GitStateWatcher() {
-  const activeRepoPath = useAppStore((state) => state.activeRepoPath);
-  const openRepoPaths = useAppStore((state) => state.openRepoPaths);
-  const watchedRepoPaths = useMemo(
-    () => normalizeWatchedRepoPaths({ activeRepoPath, openRepoPaths }),
-    [activeRepoPath, openRepoPaths],
-  );
-  const watchedRepoKey = watchedRepoPaths.join("\0");
+  // Tab switches do not change which repositories need external updates.
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (watchedRepoPaths.length === 0) return;
-
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    const watchedRepos = new Set(watchedRepoPaths);
-    const startedRepos = new Set<string>();
+    let unsubscribe: (() => void) | undefined;
 
-    void listen<GitStateChangedPayload>("git-state-changed", (event) => {
-      if (!watchedRepos.has(event.payload.repoPath)) return;
-      void invalidateGitStateByReason(
-        queryClient,
-        event.payload.repoPath,
-        event.payload.reason,
-      );
-      invalidateSubmoduleParent(queryClient, event.payload.repoPath);
+    void listen<GitStateChangedPayload[]>("git-state-changed", (event) => {
+      if (disposed) return;
+      void invalidateRepositoryChanges(queryClient, event.payload);
     }).then((cleanup) => {
       if (disposed) {
         cleanup();
       } else {
         unlisten = cleanup;
-        for (const repoPath of watchedRepoPaths) {
-          startedRepos.add(repoPath);
-          void gitApi.startRepositoryWatch(repoPath);
-        }
+        unsubscribe = useAppStore.subscribe((state, previous) => {
+          if (state.openRepoPaths !== previous.openRepoPaths) {
+            watchRegistration.setPaths(state.openRepoPaths);
+          }
+        });
+        watchRegistration.setPaths(useAppStore.getState().openRepoPaths);
       }
     });
 
     return () => {
       disposed = true;
       unlisten?.();
-      for (const repoPath of startedRepos) {
-        void gitApi.stopRepositoryWatch(repoPath);
-      }
+      unsubscribe?.();
+      watchRegistration.setPaths([]);
     };
-  }, [queryClient, watchedRepoKey]);
+  }, [queryClient]);
 
   return null;
 }
@@ -81,8 +105,8 @@ export function GitJobEventListener() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    void gitApi
-      .listGitJobs()
+    void queryClient
+      .fetchQuery(gitQueries.gitJobs())
       .then(hydrateJobs)
       .catch(() => undefined);
 
@@ -91,6 +115,7 @@ export function GitJobEventListener() {
     let unlisten: (() => void) | undefined;
 
     void listen<GitJobEvent>(GIT_JOB_EVENT_NAME, (event) => {
+      if (disposed) return;
       const payload = event.payload;
       ingestEvent(payload);
       updateJobNotice(
@@ -102,14 +127,6 @@ export function GitJobEventListener() {
       );
       refreshRepositoryListsForCompletedClone(queryClient, payload);
       refreshLfsDataForCompletedJob(queryClient, payload);
-      if (isTerminalStatus(payload.status)) {
-        void invalidateGitStateByReason(
-          queryClient,
-          payload.repoPath,
-          "worktree",
-        );
-        invalidateSubmoduleParent(queryClient, payload.repoPath);
-      }
     }).then((cleanup) => {
       if (disposed) {
         cleanup();
@@ -134,14 +151,33 @@ export function GitJobEventListener() {
   return null;
 }
 
-function invalidateSubmoduleParent(queryClient: QueryClient, repoPath: string) {
-  const snapshot = queryClient.getQueryData<RepositorySnapshot>(
-    gitKeys.repositorySnapshot(repoPath),
-  );
-  const parent = snapshot?.repositoryInfo.submoduleParent;
-  if (parent?.relationshipKind === "submodule") {
-    void invalidateGitStateByReason(queryClient, parent.path, "worktree");
+export function invalidateRepositoryChanges(
+  queryClient: QueryClient,
+  changes: readonly GitStateChangedPayload[],
+) {
+  const byRepo = new Map<string, Set<string>>();
+  function reasonsFor(repoPath: string) {
+    let reasons = byRepo.get(repoPath);
+    if (!reasons) {
+      reasons = new Set<string>();
+      byRepo.set(repoPath, reasons);
+    }
+    return reasons;
   }
+  for (const change of changes) {
+    const reasons = reasonsFor(change.repoPath);
+    for (const reason of change.reasons) reasons.add(reason);
+    const snapshot = queryClient.getQueryData<RepositorySnapshot>(
+      gitKeys.repositorySnapshot(change.repoPath),
+    );
+    const parent = snapshot?.repositoryInfo.submoduleParent;
+    if (parent?.relationshipKind === "submodule") {
+      reasonsFor(parent.path).add("worktree");
+    }
+  }
+  return Promise.all(Array.from(byRepo, ([path, reasons]) =>
+    invalidateGitStateByReason(queryClient, path, [...reasons]),
+  ));
 }
 
 function refreshRepositoryListsForCompletedClone(
@@ -177,16 +213,6 @@ function refreshLfsDataForCompletedJob(
       },
     }),
   ]);
-}
-
-function normalizeWatchedRepoPaths(state: AppStoreWithOpenRepos) {
-  const paths =
-    state.openRepoPaths && state.openRepoPaths.length > 0
-      ? state.openRepoPaths
-      : state.activeRepoPath
-        ? [state.activeRepoPath]
-        : [];
-  return Array.from(new Set(paths.filter(Boolean))).sort();
 }
 
 function updateJobNotice(
