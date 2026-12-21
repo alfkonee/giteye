@@ -34,12 +34,12 @@ cap-std = "4"
 cap-fs-ext = "4"
 cap-tempfile = "4"
 tauri-plugin-mcp-bridge = "0.13.0"
-notify = "8"
+notify = "9"
 reqwest = { version = "0.13", features = ["blocking", "json", "query"] }
 flate2 = "1"
 bzip2 = "0.6"
 tar = "0.4"
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 sha2 = "0.11"
 hex = "0.4"
 fs2 = "0.4"
@@ -49,7 +49,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Console"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
